@@ -1,0 +1,53 @@
+name: ARM64 game test
+
+on:
+  push:
+    branches: [gametest]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 1
+      - uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet restore PCLCS\PCLCS.csproj
+          msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" /nologo /v:minimal /p:Configuration=Release /p:Platform=AnyCPU
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PCL2-exe
+          path: Plain Craft Launcher 2\bin\Plain Craft Launcher 2.exe
+
+  gametest:
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: PCL2-exe
+      - name: Run game test
+        shell: pwsh
+        run: ./tools/arm64-gametest.ps1 -Root C:\PCLTest
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gametest-evidence
+          path: |
+            C:\PCLTest\summary.txt
+            C:\PCLTest\game-window.png
+            C:\PCLTest\screen.png
+            C:\PCLTest\mc-latest.log
+            C:\PCLTest\shots\*.png
+            C:\PCLTest\PCL\*.txt
+            C:\PCLTest\.minecraft\logs\*.log
+          if-no-files-found: warn

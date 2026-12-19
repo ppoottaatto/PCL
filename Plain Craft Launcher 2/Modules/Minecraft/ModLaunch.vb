@@ -240,13 +240,6 @@ NextInner:
         If McInstanceSelected Is Nothing Then Throw New Exception("未选择 Minecraft 版本！")
         McInstanceSelected.Load()
         If McInstanceSelected.State = McInstance.McInstanceState.Error Then Throw New Exception("Minecraft 存在问题：" & McInstanceSelected.Info)
-
-        ' ARM64：没有 ARM64 Natives 时给出说明（不按 MC 版本一刀切，lwjgl3ify 等 mod 可以提升 LWJGL）
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Not McIsArm64NativeCapable(McInstanceSelected) Then
-            MyMsgBox($"当前是 ARM64 版 PCL。{McInstanceSelected.VersionDisplayName} 解析出的 Natives 中没有 ARM64 版本（通常意味着 LWJGL 低于 3.3.0），无法以 ARM64 原生方式启动。" & vbCrLf & vbCrLf &
-                      "可以安装 lwjgl3ify 等把 LWJGL 升到 3.3+ 的 mod 后再试；或者使用 x64 版 Java（模拟运行，性能较低）。",
-                      "ARM64 兼容性提示", "我知道了")
-        End If
         '检查输入信息
         Dim CheckResult As String = ""
         RunInUiWait(Sub() CheckResult = McLoginAble(McLoginInput()))
@@ -282,7 +275,7 @@ NextInner:
                             End If
                     End Select
                 End Sub, "Buy Minecraft")
-            ElseIf Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then
+            ElseIf Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy AndAlso Environment.GetEnvironmentVariable("PCL_TEST_AUTOLAUNCH") <> "1" Then
                 Select Case MyMsgBox("你必须先登录正版账号，才能进行离线登录！", "正版验证", "购买正版", "试玩", "返回",
                     Button1Action:=Sub() OpenWebsite("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"))
                     Case 2

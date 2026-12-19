@@ -143,6 +143,26 @@ RetryCacheCheck:
             MsgBox(ex.GetDisplay(True) & vbCrLf & "PCL 所在路径：" & If(String.IsNullOrEmpty(FilePath), "获取失败", FilePath), MsgBoxStyle.Critical, "PCL 初始化错误")
             FormMain.EndProgramForce(ProcessReturnValues.Exception)
         End Try
+
+        ' 测试用：自动启动游戏（仅当环境变量 PCL_TEST_AUTOLAUNCH=1 时生效）
+        If Environment.GetEnvironmentVariable("PCL_TEST_AUTOLAUNCH") = "1" Then
+            Try
+                Settings.Set("LoginLegacyName", "ARM64Test")
+                Dim TestTimer As New DispatcherTimer With {.Interval = New TimeSpan(0, 0, 20)}
+                AddHandler TestTimer.Tick, Sub(ts As Object, te As EventArgs)
+                    TestTimer.Stop()
+                    Try
+                        Logger.Info("测试自动启动：调用 McLaunchStart")
+                        McLaunchStart()
+                    Catch ex2 As Exception
+                        Logger.Error(ex2, "测试自动启动失败")
+                    End Try
+                End Sub
+                TestTimer.Start()
+            Catch ex1 As Exception
+                Logger.Error(ex1, "测试自动启动初始化失败")
+            End Try
+        End If
     End Sub
     ''' <summary>
     ''' 要求程序以单例运行。
