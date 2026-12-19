@@ -2243,25 +2243,25 @@ OnLoaded:
             If Entry.Name IsNot Nothing AndAlso Entry.Name.StartsWithF("org.lwjgl") Then Continue For
             Result.Add(Entry)
         Next
-        For Each Module In {"lwjgl", "lwjgl-glfw", "lwjgl-openal", "lwjgl-opengl", "lwjgl-stb", "lwjgl-jemalloc", "lwjgl-tinyfd"}
-            Result.Add(McCreateLwjgl331Entry(Module, False))
-            Result.Add(McCreateLwjgl331Entry(Module, True))
+        For Each ModuleName In {"lwjgl", "lwjgl-glfw", "lwjgl-openal", "lwjgl-opengl", "lwjgl-stb", "lwjgl-jemalloc", "lwjgl-tinyfd"}
+            Result.Add(McCreateLwjgl331Entry(ModuleName, False))
+            Result.Add(McCreateLwjgl331Entry(ModuleName, True))
         Next
         Return Result
     End Function
 
-    Private Function McCreateLwjgl331Entry(Module As String, Natives As Boolean) As McLibEntry
+    Private Function McCreateLwjgl331Entry(ModuleName As String, Natives As Boolean) As McLibEntry
         Dim Suffix = If(Natives, "-natives-windows-arm64", "")
-        Dim FileName = $"{Module}-3.3.1{Suffix}.jar"
-        Dim LocalPath = $"{McFolderSelected}libraries\org\lwjgl\{Module}\3.3.1\{FileName}"
-        Dim Url = $"https://repo1.maven.org/maven2/org/lwjgl/{Module}/3.3.1/{FileName}"
+        Dim FileName = $"{ModuleName}-3.3.1{Suffix}.jar"
+        Dim LocalPath = $"{McFolderSelected}libraries\org\lwjgl\{ModuleName}\3.3.1\{FileName}"
+        Dim Url = $"https://repo1.maven.org/maven2/org/lwjgl/{ModuleName}/3.3.1/{FileName}"
         If Not FileUtils.Exists(LocalPath) Then
             DirectoryUtils.Create(Path.GetDirectoryName(LocalPath))
             Logger.Info($"下载 ARM64 版 LWJGL 3.3.1：{Url}")
             NetDownloadByLoader(Url, LocalPath)
         End If
         Return New McLibEntry With {
-            .OriginalName = $"org.lwjgl:{Module}:3.3.1{If(Natives, ":natives-windows-arm64", "")}",
+            .OriginalName = $"org.lwjgl:{ModuleName}:3.3.1{If(Natives, ":natives-windows-arm64", "")}",
             .LocalPath = LocalPath,
             .Url = Url,
             .Size = 0,
