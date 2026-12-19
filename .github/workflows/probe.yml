@@ -1,0 +1,47 @@
+name: UIA probe
+
+on:
+  push:
+    branches: [probe]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 1
+      - uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet restore PCLCS\PCLCS.csproj
+          msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" /nologo /v:minimal /p:Configuration=Release /p:Platform=AnyCPU
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PCL2-exe
+          path: Plain Craft Launcher 2\bin\Plain Craft Launcher 2.exe
+
+  probe:
+    needs: build
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: PCL2-exe
+      - name: Probe UIA
+        shell: pwsh
+        run: ./tools/uia-probe.ps1 -Root C:\PCLTest
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: uia-probe
+          path: |
+            C:\PCLTest\uia.txt
+            C:\PCLTest\window.png
+          if-no-files-found: warn
