@@ -1694,6 +1694,20 @@ OnLoaded:
             '检查是否需要（Rules）
             If Not McJsonRuleCheck(Library("rules")) Then Continue For
 
+            ' ARM64：只保留与当前进程架构匹配的 Natives。x64/x86 的 natives jar 也在 classpath 里，
+            ' LWJGL 会按 classpath 顺序取第一个同名 DLL，导致 ARM64 JVM 加载 x64 DLL 而失败。
+            If Library("name") IsNot Nothing AndAlso System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then
+                Dim LibName As String = Library("name").ToString()
+                Dim NativeIndex As Integer = LibName.LastIndexOf(":natives-", StringComparison.Ordinal)
+                If NativeIndex >= 0 Then
+                    Dim NativeClassifier As String = LibName.Substring(NativeIndex + 1)
+                    If NativeClassifier.StartsWithF("natives-windows") AndAlso NativeClassifier <> "natives-windows-arm64" Then
+                        Logger.Info($"ARM64：跳过不匹配的 Natives：{LibName}")
+                        Continue For
+                    End If
+                End If
+            End If
+
             '获取根节点下的 url
             Dim RootUrl As String = Library("url")
             If RootUrl IsNot Nothing Then
