@@ -119,7 +119,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hwnd, System.Text.StringBuilder text, int count);
           }
-"@
+          "@
 
           if (-not $p.HasExited) {
             try {
