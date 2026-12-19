@@ -241,12 +241,7 @@ NextInner:
         McInstanceSelected.Load()
         If McInstanceSelected.State = McInstance.McInstanceState.Error Then Throw New Exception("Minecraft 存在问题：" & McInstanceSelected.Info)
 
-        ' ARM64：没有 ARM64 Natives 时给出说明（不按 MC 版本一刀切，lwjgl3ify 等 mod 可以提升 LWJGL）
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Not McIsArm64NativeCapable(McInstanceSelected) Then
-            MyMsgBox($"当前是 ARM64 版 PCL。{McInstanceSelected.VersionDisplayName} 解析出的 Natives 中没有 ARM64 版本（通常意味着 LWJGL 低于 3.3.0），无法以 ARM64 原生方式启动。" & vbCrLf & vbCrLf &
-                      "可以安装 lwjgl3ify 等把 LWJGL 升到 3.3+ 的 mod 后再试；或者使用 x64 版 Java（模拟运行，性能较低）。",
-                      "ARM64 兼容性提示", "我知道了")
-        End If
+        ' ARM64 的兼容性提示与 LWJGL 替换在构建启动参数时按 Java 架构处理
         '检查输入信息
         Dim CheckResult As String = ""
         RunInUiWait(Sub() CheckResult = McLoginAble(McLoginInput()))
@@ -1574,7 +1569,21 @@ NextInstance:
         '支持库
         Dim Cps As New List(Of String)
         Dim OptiFineCp As String = Nothing
-        For Each Library As McLibEntry In McLibListGet(McInstanceSelected, True)
+        Dim Libs As List(Of McLibEntry) = McLibListGet(McInstanceSelected, True)
+        ' ARM64：根据 Java 架构处理旧版 LWJGL
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
+           McLaunchJavaSelected IsNot Nothing AndAlso McLaunchJavaSelected.OsArch IsNot Nothing AndAlso McLaunchJavaSelected.OsArch.Contains("aarch64") Then
+            If Libs.Any(Function(Entry) Entry.Name IsNot Nothing AndAlso Entry.Name.StartsWithF("org.lwjgl.lwjgl:")) Then
+                Hint("该版本使用 LWJGL 2，ARM64 版 Java 无法原生运行；请在设置中改用 x64 版 Java（模拟运行）。", HintType.Red)
+            Else
+                Dim LwjglVersion = McGetLwjglVersion(Libs)
+                If LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 0) Then
+                    Hint("检测到 1.13–1.18 版本 + ARM64 Java：将使用 LWJGL 3.3.1（ARM64）替换原版 LWJGL。该组合未获 Mojang 支持，可能导致崩溃；若出现问题，请改用 x64 版 Java。", HintType.Red)
+                    Libs = McApplyArm64Lwjgl3(Libs)
+                End If
+            End If
+        End If
+        For Each Library As McLibEntry In Libs
             If Library.IsNatives Then Continue For
             If Library.Name IsNot Nothing AndAlso Library.Name = "optifine:OptiFine" Then
                 OptiFineCp = Library.LocalPath

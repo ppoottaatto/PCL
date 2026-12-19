@@ -21,6 +21,8 @@ namespace PCLCS;
     public Version? Version = version;
     /// <summary>Java 的默认字符编码。</summary>
     [JsonIgnore] public string? FileEncodingName;
+    /// <summary>Java 自身的 os.arch（例如 aarch64、amd64），用于判断是否 ARM64 Java。</summary>
+    [JsonIgnore] public string? OsArch;
     /// <summary>
     /// Java 根据系统环境确定的本地字符编码，仅 Java 17+ 可用。
     /// <para/>若系统开启了 UTF-8，部分 Java 会错误地返回 JDK，因此不能使用 <see cref="Encoding.Default"/>。
@@ -61,6 +63,7 @@ namespace PCLCS;
                 return line?[prefix.Length..].Trim();
             }
             FileEncodingName = GetProperty("file.encoding");
+            OsArch = GetProperty("os.arch");
             NativeEncodingName = GetProperty("native.encoding") ?? FileEncodingName; // 旧版本没有 native.encoding
 
             Logger.Info($"检查 Java 成功：{this}");

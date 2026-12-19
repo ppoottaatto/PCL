@@ -2218,4 +2218,55 @@ OnLoaded:
         End Try
     End Function
 
+    ''' <summary>
+    ''' 获取实例解析后的 LWJGL 3 核心版本；找不到则返回 Nothing。
+    ''' </summary>
+    Public Function McGetLwjglVersion(Libs As IEnumerable(Of McLibEntry)) As Version
+        Dim Result As Version = Nothing
+        For Each Entry In Libs
+            If Entry.Name Is Nothing Then Continue For
+            If Not Entry.Name.StartsWithF("org.lwjgl:lwjgl:") Then Continue For
+            Dim Parts = Entry.Name.Split(":"c)
+            If Parts.Length < 3 Then Continue For
+            Dim V As Version = Nothing
+            If Version.TryParse(Parts(2).BeforeFirstOfAny({"-"}), V) AndAlso (Result Is Nothing OrElse V > Result) Then Result = V
+        Next
+        Return Result
+    End Function
+
+    ''' <summary>
+    ''' 用 LWJGL 3.3.1（ARM64 Natives）替换实例中的旧 LWJGL，并下载缺失的文件。
+    ''' </summary>
+    Public Function McApplyArm64Lwjgl3(Libs As List(Of McLibEntry)) As List(Of McLibEntry)
+        Dim Result As New List(Of McLibEntry)
+        For Each Entry In Libs
+            If Entry.Name IsNot Nothing AndAlso Entry.Name.StartsWithF("org.lwjgl") Then Continue For
+            Result.Add(Entry)
+        Next
+        For Each Module In {"lwjgl", "lwjgl-glfw", "lwjgl-openal", "lwjgl-opengl", "lwjgl-stb", "lwjgl-jemalloc", "lwjgl-tinyfd"}
+            Result.Add(McCreateLwjgl331Entry(Module, False))
+            Result.Add(McCreateLwjgl331Entry(Module, True))
+        Next
+        Return Result
+    End Function
+
+    Private Function McCreateLwjgl331Entry(Module As String, Natives As Boolean) As McLibEntry
+        Dim Suffix = If(Natives, "-natives-windows-arm64", "")
+        Dim FileName = $"{Module}-3.3.1{Suffix}.jar"
+        Dim LocalPath = $"{McFolderSelected}libraries\org\lwjgl\{Module}\3.3.1\{FileName}"
+        Dim Url = $"https://repo1.maven.org/maven2/org/lwjgl/{Module}/3.3.1/{FileName}"
+        If Not FileUtils.Exists(LocalPath) Then
+            DirectoryUtils.Create(Path.GetDirectoryName(LocalPath))
+            Logger.Info($"下载 ARM64 版 LWJGL 3.3.1：{Url}")
+            NetDownloadByLoader(Url, LocalPath)
+        End If
+        Return New McLibEntry With {
+            .OriginalName = $"org.lwjgl:{Module}:3.3.1{If(Natives, ":natives-windows-arm64", "")}",
+            .LocalPath = LocalPath,
+            .Url = Url,
+            .Size = 0,
+            .IsNatives = False,
+            .SHA1 = Nothing}
+    End Function
+
 End Module

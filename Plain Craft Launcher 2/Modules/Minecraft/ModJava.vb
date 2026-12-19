@@ -372,7 +372,7 @@ Public Module ModJava
                         If Not TryFixOrHint Then Return Nothing
 
                         ' ARM64：优先自动下载 Microsoft OpenJDK 的 Windows ARM64 版本
-                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Range.HasLower AndAlso McIsArm64NativeCapable(Instance) Then
+                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Range.HasLower AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) Then
                             Dim ArmJavaMajor As Integer = Range.Lower.Major
                             If ArmJavaMajor = 11 OrElse ArmJavaMajor = 17 OrElse ArmJavaMajor = 21 OrElse ArmJavaMajor = 25 Then
                                 Try
