@@ -78,10 +78,16 @@ Public Class MyBitmap
                     InputStream.Read(Header, 0, 2)
                     InputStream.Seek(0, SeekOrigin.Begin)
                     If Header(0) = 82 AndAlso Header(1) = 73 Then
-                        '读取 WebP
-                        Dim FileBytes(InputStream.Length - 1) As Byte
-                        InputStream.Read(FileBytes, 0, FileBytes.Length)
-                        Pic = WebPDecoder.DecodeFromBytes(FileBytes) '将代码隔离在另外一个类中，这样只要不走进这个分支就不会加载 Imazen.WebP.dll
+                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then
+                            ' ARM64 版没有可用的 libwebp，直接跳过 WebP，避免加载 x64 的 DLL
+                            Logger.Warn($"ARM64 版不支持 WebP，已跳过：{FilePathOrResourceName}")
+                            Pic = New System.Drawing.Bitmap(1, 1)
+                        Else
+                            '读取 WebP
+                            Dim FileBytes(InputStream.Length - 1) As Byte
+                            InputStream.Read(FileBytes, 0, FileBytes.Length)
+                            Pic = WebPDecoder.DecodeFromBytes(FileBytes) '将代码隔离在另外一个类中，这样只要不走进这个分支就不会加载 Imazen.WebP.dll
+                        End If
                     Else
                         Pic = New System.Drawing.Bitmap(InputStream)
                     End If
