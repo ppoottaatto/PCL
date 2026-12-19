@@ -48,7 +48,7 @@ jobs:
         run: |
           msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" /nologo /v:minimal /p:Configuration=Release /p:Platform=AnyCPU
 
-      - name: Verify ARM64 and package
+      - name: Verify ARM64
         shell: pwsh
         run: |
           $exe = 'Plain Craft Launcher 2\bin\Plain Craft Launcher 2.exe'
@@ -63,11 +63,81 @@ jobs:
           "PE machine = 0x{0:X4}" -f $machine
           if ($machine -ne 0xAA64) { throw ("Expected ARM64 (0xAA64), got 0x{0:X4}" -f $machine) }
           Get-Item $exe | Format-List Name, Length, LastWriteTime
-          Compress-Archive -Path $exe -DestinationPath PCL2-arm64.zip -Force
 
-      - name: Upload artifact
+      - name: Upload exe
         uses: actions/upload-artifact@v7
         with:
-          name: PCL2-arm64
-          path: PCL2-arm64.zip
+          name: PCL2-exe
+          path: Plain Craft Launcher 2\bin\Plain Craft Launcher 2.exe
           if-no-files-found: error
+
+  smoke:
+    name: Smoke test on Windows 11 ARM64
+    needs: build
+    runs-on: windows-11-arm
+    continue-on-error: true
+    steps:
+      - name: Download exe
+        uses: actions/download-artifact@v4
+        with:
+          name: PCL2-exe
+
+      - name: Run launcher and capture evidence
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          "OS: $($os.Caption) $($os.Version) build $($os.BuildNumber)"
+          "PROCESSOR_ARCHITECTURE: $env:PROCESSOR_ARCHITECTURE"
+          "FrameworkArm64 present: $(Test-Path "$env:windir\Microsoft.NET\FrameworkArm64\v4.0.30319")"
+          $rel = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
+          "NET Framework: $($rel.Version) release $($rel.Release)"
+
+          $dir = 'C:\PCLTest'
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $dir | Out-Null
+          $src = Join-Path $env:GITHUB_WORKSPACE 'Plain Craft Launcher 2.exe'
+          $exe = Join-Path $dir 'Plain Craft Launcher 2.exe'
+          Copy-Item $src $exe
+          Unblock-File $exe
+
+          $p = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+          Start-Sleep -Seconds 45
+          $p.Refresh()
+          "HasExited: $($p.HasExited)"
+          if ($p.HasExited) { "ExitCode: $($p.ExitCode)" } else { "MainWindowTitle: '$($p.MainWindowTitle)'"; "MainWindowHandle: $($p.MainWindowHandle)" }
+
+          Get-ChildItem $dir -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+          $logs = Get-ChildItem $dir -Recurse -File -Include *.txt,*.log -ErrorAction SilentlyContinue
+          foreach ($l in $logs) { "===== $($l.FullName) ====="; Get-Content $l.FullName -Tail 80 }
+
+          try {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bmp.Save((Join-Path $env:GITHUB_WORKSPACE 'screenshot.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            "screenshot saved"
+          } catch { "screenshot failed: $($_.Exception.Message)" }
+
+          if ($p.HasExited) {
+            "===== recent Application event log ====="
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -match 'Application Error|.NET Runtime|Windows Error Reporting' } |
+              Select-Object -First 5 | ForEach-Object { $_.TimeCreated; $_.ProviderName; $_.Message }
+            throw "PCL exited on ARM64 with code $($p.ExitCode)"
+          }
+
+          "===== process module list (first 30) ====="
+          $p.Modules | Select-Object -First 30 | ForEach-Object { "$($_.ModuleName) $($_.FileName)" }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: arm64-smoke-evidence
+          path: |
+            screenshot.png
+          if-no-files-found: warn
