@@ -1,4 +1,4 @@
-Public Module ModMinecraft
+﻿Public Module ModMinecraft
 
 #Region "文件夹"
 
@@ -1627,11 +1627,15 @@ OnLoaded:
     ''' <summary>
     ''' 递归获取 Minecraft 某一版本的完整支持库列表。
     ''' </summary>
-    Public Function McLibListGet(Instance As McInstance, IncludeMainJar As Boolean) As List(Of McLibEntry)
+    Public Function McLibListGet(Instance As McInstance, IncludeMainJar As Boolean, Optional TargetArch As String = Nothing) As List(Of McLibEntry)
+
+        ' ARM64：未显式指定架构时默认按 ARM64 过滤 Natives（下载页、补全文件等场景）
+        Dim EffectiveArch As String = TargetArch
+        If EffectiveArch Is Nothing AndAlso System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then EffectiveArch = "arm64"
 
         '获取当前支持库列表
         Logger.Info($"获取支持库列表：{Instance.Name}")
-        Dim Result = McLibListGetWithJson(Instance.JsonObject)
+        Dim Result = McLibListGetWithJson(Instance.JsonObject, TargetArch:=EffectiveArch)
 
         '需要添加原版 Jar
         If IncludeMainJar Then
@@ -1674,13 +1678,19 @@ OnLoaded:
             Result.Add(New McLibEntry With {.LocalPath = RealInstance.PathVersion & RealInstance.Name & ".jar", .Size = 0, .IsNatives = False, .Url = ClientUrl, .SHA1 = ClientSHA1})
         End If
 
+        ' ARM64：默认场景（安装、补全文件等）下，1.13–1.18.2 等旧 LWJGL 3 版本直接改用 ARM64 的 LWJGL 3.3.1
+        If TargetArch Is Nothing AndAlso EffectiveArch = "arm64" Then Result = McApplyArm64Lwjgl3IfNeeded(Result)
+
         Return Result
     End Function
     ''' <summary>
     ''' 获取 Minecraft 某一版本忽视继承的支持库列表，即结果中没有继承项。
     ''' </summary>
-    Public Function McLibListGetWithJson(JsonObject As JObject, Optional KeepSameNameDifferentVersionResult As Boolean = False, Optional CustomMcFolder As String = Nothing) As List(Of McLibEntry)
+    Public Function McLibListGetWithJson(JsonObject As JObject, Optional KeepSameNameDifferentVersionResult As Boolean = False, Optional CustomMcFolder As String = Nothing, Optional TargetArch As String = Nothing) As List(Of McLibEntry)
         CustomMcFolder = If(CustomMcFolder, McFolderSelected)
+        ' 未指定目标架构时，ARM64 进程默认只使用 ARM64 的 Natives
+        Dim EffectiveArch As String = TargetArch
+        If EffectiveArch Is Nothing AndAlso System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then EffectiveArch = "arm64"
 
         '转换为 LibToken
         Dim BasicArray As New List(Of McLibEntry)
@@ -1694,16 +1704,20 @@ OnLoaded:
             '检查是否需要（Rules）
             If Not McJsonRuleCheck(Library("rules")) Then Continue For
 
-            ' ARM64：只保留与当前进程架构匹配的 Natives。x64/x86 的 natives jar 也在 classpath 里，
-            ' LWJGL 会按 classpath 顺序取第一个同名 DLL，导致 ARM64 JVM 加载 x64 DLL 而失败。
-            If Library("name") IsNot Nothing AndAlso System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then
+            ' 按目标架构过滤 Natives（例如 LWJGL 3.2.x 的 natives-windows 是 x64/x86 的，不能给 ARM64 Java 使用）：
+            ' 1.13–1.18.2 会把 Natives 作为独立分类器写进支持库名称，1.19+ 则直接列出各架构的 Natives。
+            If Library("name") IsNot Nothing AndAlso EffectiveArch IsNot Nothing Then
                 Dim LibName As String = Library("name").ToString()
                 Dim NativeIndex As Integer = LibName.LastIndexOf(":natives-", StringComparison.Ordinal)
                 If NativeIndex >= 0 Then
                     Dim NativeClassifier As String = LibName.Substring(NativeIndex + 1)
-                    If NativeClassifier.StartsWithF("natives-windows") AndAlso NativeClassifier <> "natives-windows-arm64" Then
-                        Logger.Info($"ARM64：跳过不匹配的 Natives：{LibName}")
-                        Continue For
+                    If NativeClassifier.StartsWithF("natives-windows") Then
+                        Dim Matched As Boolean =
+                            If(EffectiveArch = "arm64", NativeClassifier = "natives-windows-arm64", NativeClassifier <> "natives-windows-arm64")
+                        If Not Matched Then
+                            Logger.Info($"跳过与目标架构（{EffectiveArch}）不匹配的 Natives：{LibName}")
+                            Continue For
+                        End If
                     End If
                 End If
             End If
@@ -1737,6 +1751,11 @@ OnLoaded:
                 End Try
             ElseIf Library("natives")("windows") IsNot Nothing Then '有 Windows Natives
                 Dim NativeName As String = Library("natives")("windows")
+                ' ARM64 下跳过 x64/x86 的 Natives（如 LWJGL 2、1.13–1.18.2 的 natives-windows）
+                If EffectiveArch = "arm64" AndAlso Not NativeName.Contains("arm64") Then
+                    Logger.Info($"跳过与目标架构（ARM64）不匹配的 Natives：{Library("name")}（{NativeName}）")
+                    Continue For
+                End If
                 Try
                     If Library("downloads") IsNot Nothing AndAlso Library("downloads")("classifiers") IsNot Nothing AndAlso Library("downloads")("classifiers")(NativeName) IsNot Nothing Then
                         Dim NativeData = Library("downloads")("classifiers")(NativeName)
@@ -2207,27 +2226,14 @@ OnLoaded:
     End Function
 
     ''' <summary>
-    ''' 判断实例解析后的支持库中是否包含 ARM64 的 Natives（LWJGL 3.3+ 的 natives-windows-arm64）。
-    ''' </summary>
-    Public Function McIsArm64NativeCapable(Instance As McInstance) As Boolean
-        Try
-            Return McLibListGet(Instance, True).Any(Function(Entry) Entry.Name.Contains("natives-windows-arm64"))
-        Catch ex As Exception
-            Logger.Warn(ex, "判断 ARM64 Natives 支持失败")
-            Return False
-        End Try
-    End Function
-
-    ''' <summary>
     ''' 获取实例解析后的 LWJGL 3 核心版本；找不到则返回 Nothing。
     ''' </summary>
     Public Function McGetLwjglVersion(Libs As IEnumerable(Of McLibEntry)) As Version
         Dim Result As Version = Nothing
         For Each Entry In Libs
-            If Entry.Name Is Nothing Then Continue For
-            If Not Entry.Name.StartsWithF("org.lwjgl:lwjgl:") Then Continue For
-            Dim Parts = Entry.Name.Split(":"c)
-            If Parts.Length < 3 Then Continue For
+            If Entry.OriginalName Is Nothing Then Continue For
+            Dim Parts = Entry.OriginalName.Split(":"c)
+            If Parts.Length < 3 OrElse Parts(0) <> "org.lwjgl" OrElse Parts(1) <> "lwjgl" Then Continue For
             Dim V As Version = Nothing
             If Version.TryParse(Parts(2).BeforeFirstOfAny({"-"}), V) AndAlso (Result Is Nothing OrElse V > Result) Then Result = V
         Next
@@ -2235,11 +2241,30 @@ OnLoaded:
     End Function
 
     ''' <summary>
-    ''' 用 LWJGL 3.3.1（ARM64 Natives）替换实例中的旧 LWJGL，并下载缺失的文件。
+    ''' 判断支持库是否为 LWJGL 2（1.12.2 及更早版本使用，没有 ARM64 Natives）。
+    ''' </summary>
+    Public Function McIsLwjgl2(Libs As IEnumerable(Of McLibEntry)) As Boolean
+        Return Libs.Any(Function(Entry) Entry.OriginalName IsNot Nothing AndAlso Entry.OriginalName.StartsWithF("org.lwjgl.lwjgl:"))
+    End Function
+
+    ''' <summary>
+    ''' 若支持库使用 3.3.1 之前的 LWJGL 3，则替换为 LWJGL 3.3.1（ARM64）；否则原样返回。
+    ''' </summary>
+    Public Function McApplyArm64Lwjgl3IfNeeded(Libs As List(Of McLibEntry)) As List(Of McLibEntry)
+        If McIsLwjgl2(Libs) Then Return Libs
+        Dim LwjglVersion = McGetLwjglVersion(Libs)
+        If LwjglVersion Is Nothing OrElse LwjglVersion >= New Version(3, 3, 1) Then Return Libs
+        Return McApplyArm64Lwjgl3(Libs)
+    End Function
+
+    ''' <summary>
+    ''' 用 LWJGL 3.3.1（含 ARM64 Natives）替换实例中的旧 LWJGL 3。
+    ''' Natives 与 1.19+ 一样直接放在 classpath 中，由 LWJGL 自行加载，不标记为需要解压的 Natives。
     ''' </summary>
     Public Function McApplyArm64Lwjgl3(Libs As List(Of McLibEntry)) As List(Of McLibEntry)
         Dim Result As New List(Of McLibEntry)
         For Each Entry In Libs
+            If Entry.OriginalName IsNot Nothing AndAlso Entry.OriginalName.StartsWithF("org.lwjgl") Then Continue For
             If Entry.Name IsNot Nothing AndAlso Entry.Name.StartsWithF("org.lwjgl") Then Continue For
             Result.Add(Entry)
         Next
@@ -2250,23 +2275,33 @@ OnLoaded:
         Return Result
     End Function
 
+    ' LWJGL 3.3.1 各文件的元数据（取自 Minecraft 1.19.2 的版本 JSON，确保哈希与官方一致）
+    Private ReadOnly McLwjgl331Sizes As New Dictionary(Of String, Long) From {
+        {"org.lwjgl:lwjgl:3.3.1", 724243L}, {"org.lwjgl:lwjgl:3.3.1:natives-windows-arm64", 130064L},
+        {"org.lwjgl:lwjgl-glfw:3.3.1", 128801L}, {"org.lwjgl:lwjgl-glfw:3.3.1:natives-windows-arm64", 123808L},
+        {"org.lwjgl:lwjgl-openal:3.3.1", 88237L}, {"org.lwjgl:lwjgl-openal:3.3.1:natives-windows-arm64", 505234L},
+        {"org.lwjgl:lwjgl-opengl:3.3.1", 921563L}, {"org.lwjgl:lwjgl-opengl:3.3.1:natives-windows-arm64", 82445L},
+        {"org.lwjgl:lwjgl-stb:3.3.1", 112380L}, {"org.lwjgl:lwjgl-stb:3.3.1:natives-windows-arm64", 216848L},
+        {"org.lwjgl:lwjgl-jemalloc:3.3.1", 36601L}, {"org.lwjgl:lwjgl-jemalloc:3.3.1:natives-windows-arm64", 114250L},
+        {"org.lwjgl:lwjgl-tinyfd:3.3.1", 6767L}, {"org.lwjgl:lwjgl-tinyfd:3.3.1:natives-windows-arm64", 109139L}}
+    Private ReadOnly McLwjgl331Hashes As New Dictionary(Of String, String) From {
+        {"org.lwjgl:lwjgl:3.3.1", "ae58664f88e18a9bb2c77b063833ca7aaec484cb"}, {"org.lwjgl:lwjgl:3.3.1:natives-windows-arm64", "0f46cadcf95675908fd3a550d63d9d709cb68998"},
+        {"org.lwjgl:lwjgl-glfw:3.3.1", "cbac1b8d30cb4795149c1ef540f912671a8616d0"}, {"org.lwjgl:lwjgl-glfw:3.3.1:natives-windows-arm64", "beda65ee503443e60aa196d58ed31f8d001dc22a"},
+        {"org.lwjgl:lwjgl-openal:3.3.1", "2623a6b8ae1dfcd880738656a9f0243d2e6840bd"}, {"org.lwjgl:lwjgl-openal:3.3.1:natives-windows-arm64", "40d65f1a7368a2aa47336f9cb69f5a190cf9975a"},
+        {"org.lwjgl:lwjgl-opengl:3.3.1", "831a5533a21a5f4f81bbc51bb13e9899319b5411"}, {"org.lwjgl:lwjgl-opengl:3.3.1:natives-windows-arm64", "527d78f1e9056aff3ed02ce93019c73c5e8f1721"},
+        {"org.lwjgl:lwjgl-stb:3.3.1", "b119297cf8ed01f247abe8685857f8e7fcf5980f"}, {"org.lwjgl:lwjgl-stb:3.3.1:natives-windows-arm64", "fde63cdd2605c00636721a6c8b961e41d1f6b247"},
+        {"org.lwjgl:lwjgl-jemalloc:3.3.1", "a817bcf213db49f710603677457567c37d53e103"}, {"org.lwjgl:lwjgl-jemalloc:3.3.1:natives-windows-arm64", "cae85c4edb219c88b6a0c26a87955ad98dc9519d"},
+        {"org.lwjgl:lwjgl-tinyfd:3.3.1", "0ff1914111ef2e3e0110ef2dabc8d8cdaad82347"}, {"org.lwjgl:lwjgl-tinyfd:3.3.1:natives-windows-arm64", "83a5e780df610829ff3a737822b4f931cffecd91"}}
+
     Private Function McCreateLwjgl331Entry(ModuleName As String, Natives As Boolean) As McLibEntry
-        Dim Suffix = If(Natives, "-natives-windows-arm64", "")
-        Dim FileName = $"{ModuleName}-3.3.1{Suffix}.jar"
-        Dim LocalPath = $"{McFolderSelected}libraries\org\lwjgl\{ModuleName}\3.3.1\{FileName}"
-        Dim Url = $"https://repo1.maven.org/maven2/org/lwjgl/{ModuleName}/3.3.1/{FileName}"
-        If Not FileUtils.Exists(LocalPath) Then
-            DirectoryUtils.Create(Path.GetDirectoryName(LocalPath))
-            Logger.Info($"下载 ARM64 版 LWJGL 3.3.1：{Url}")
-            NetDownloadByLoader(Url, LocalPath)
-        End If
+        Dim OriginalName = $"org.lwjgl:{ModuleName}:3.3.1{If(Natives, ":natives-windows-arm64", "")}"
         Return New McLibEntry With {
-            .OriginalName = $"org.lwjgl:{ModuleName}:3.3.1{If(Natives, ":natives-windows-arm64", "")}",
-            .LocalPath = LocalPath,
-            .Url = Url,
-            .Size = 0,
+            .OriginalName = OriginalName,
+            .LocalPath = McLibGet(OriginalName),
+            .Url = "https://libraries.minecraft.net/" & McLibGet(OriginalName, False).Replace("\", "/"),
+            .Size = If(McLwjgl331Sizes.ContainsKey(OriginalName), McLwjgl331Sizes(OriginalName), 0L),
             .IsNatives = False,
-            .SHA1 = Nothing}
+            .SHA1 = If(McLwjgl331Hashes.ContainsKey(OriginalName), McLwjgl331Hashes(OriginalName), Nothing)}
     End Function
 
 End Module

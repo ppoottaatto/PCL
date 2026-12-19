@@ -170,6 +170,16 @@ Public Module ModJava
             AddConstraint(ValueRange(Of Version).LessThan(New Version(9, 0)))
         End If
 
+        'ARM64：旧版本限制 Java 上限，避免自动选中 Java 12+（尤其是 Java 25）导致无法启动，
+        ' 同时让后续的 ARM64 Java 自动下载能选到合适的版本（1.13–1.16.5 用 11，1.17–1.18.2 用 17）
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Instance.Version.Valid Then
+            If Instance.Version.Vanilla < New Version(17, 0) Then
+                AddConstraint(ValueRange(Of Version).LessThan(New Version(12, 0)))
+            ElseIf Instance.Version.Vanilla < New Version(19, 0) Then
+                AddConstraint(ValueRange(Of Version).ClosedOpen(New Version(16, 0), New Version(18, 0)))
+            End If
+        End If
+
         '原版 26+：获取 Mojang 要求的 Java 版本
         Dim RecommendedComponent As String = Nothing
         Dim RecommendedCode As Integer =
@@ -345,18 +355,30 @@ Public Module ModJava
                     If Range.IsEmpty Then Throw New Exception("Java 版本需求存在冲突，导致没有任何可能适配的 Java，请查看 PCL 的日志了解详细信息！")
 
                     '搜索 Java
+                    Dim PreferX64Java As Boolean =
+                        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
+                        Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) '1.12.2- 使用 LWJGL 2，ARM64 Java 无法运行，优先选择 x64 Java
                     Dim SelectJavaFromJavaList =
                     Function() As Java
                         JavaListRefreshWorker.WaitIfRunning() '等待进行中的搜索结束
+                        Dim ArmJavaFallback As Java = Nothing
                         For Each ChosenJava In Configs.JavaList.Get()
                             If Not ChosenJava.CheckAsync(c).Run() Then '检查
                                 Logger.Warn($"Java 检查失败，将尝试列表中的下一个 Java：{ChosenJava}")
                                 Continue For
                             End If
                             If ChosenJava.Version Is Nothing OrElse Not Range.Contains(ChosenJava.Version) Then Continue For '版本范围
+                            If PreferX64Java AndAlso ChosenJava.OsArch IsNot Nothing AndAlso ChosenJava.OsArch.Contains("aarch64") Then
+                                If ArmJavaFallback Is Nothing Then ArmJavaFallback = ChosenJava
+                                Continue For
+                            End If
                             Logger.Info($"已选定 Java：{ChosenJava}")
                             Return ChosenJava
                         Next
+                        If ArmJavaFallback IsNot Nothing Then
+                            Logger.Info($"已选定 Java（ARM64 版，该版本基于 LWJGL 2，可能无法运行）：{ArmJavaFallback}")
+                            Return ArmJavaFallback
+                        End If
                         Return Nothing
                     End Function
                     p?.Set(0.25)
@@ -372,9 +394,17 @@ Public Module ModJava
                         If Not TryFixOrHint Then Return Nothing
 
                         ' ARM64：优先自动下载 Microsoft OpenJDK 的 Windows ARM64 版本
-                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Range.HasLower AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) Then
-                            Dim ArmJavaMajor As Integer = Range.Lower.Major
-                            If ArmJavaMajor = 11 OrElse ArmJavaMajor = 17 OrElse ArmJavaMajor = 21 OrElse ArmJavaMajor = 25 Then
+                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
+                           Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) Then
+                            ' 在 Microsoft OpenJDK 提供的 ARM64 主版本中，选择满足版本范围的最低版本
+                            Dim ArmJavaMajor As Integer = 0
+                            For Each CandidateMajor In {11, 17, 21, 25}
+                                If Range.Contains(New Version(CandidateMajor, 0)) Then
+                                    ArmJavaMajor = CandidateMajor
+                                    Exit For
+                                End If
+                            Next
+                            If ArmJavaMajor > 0 Then
                                 Try
                                     Logger.Warn($"电脑中没有合适的 Java，尝试自动下载 ARM64 版 Java {ArmJavaMajor}")
                                     DownloadArm64Java(ArmJavaMajor, c, p?.SplitTo(0.9))

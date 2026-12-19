@@ -123,6 +123,7 @@ Public Module ModLaunch
                 New LoaderTask(Of Integer, Integer)("获取 Java", AddressOf McLaunchJava) With {.ProgressWeight = 4, .Block = False},
                 McLoginLoader, '.ProgressWeight = 15, .Block = False
                 New LoaderCombo(Of String)("补全文件", DlClientFix(McInstanceSelected, False, True)) With {.ProgressWeight = 15, .Show = False},
+                New LoaderTask(Of Integer, Integer)("准备运行库", AddressOf McLaunchPrepareLibs) With {.ProgressWeight = 1},
                 New LoaderTask(Of String, Integer)("获取启动参数", AddressOf McLaunchArgumentMain) With {.ProgressWeight = 2},
                 New LoaderTask(Of Integer, Integer)("解压文件", AddressOf McLaunchNatives) With {.ProgressWeight = 2},
                 New LoaderTask(Of Integer, Integer)("预启动处理", AddressOf McLaunchPrerun) With {.ProgressWeight = 1},
@@ -1173,7 +1174,10 @@ Retry:
 #Region "Java 处理"
 
     Public McLaunchJavaSelected As Java = Nothing
+    ' ARM64：按所选 Java 的架构计算出的实际运行库列表（供构建启动参数与解压 Natives 共用）
+    Private McLaunchLibsPrepared As List(Of McLibEntry) = Nothing
     Private Sub McLaunchJava(Task As LoaderTask(Of Integer, Integer))
+        McLaunchLibsPrepared = Nothing
         McLaunchJavaSelected = SelectOrDownloadJava(McInstanceSelected, True, Task.CreateCancellationToken, Task.CreateSyncProgressProvider)
         If Task.IsCanceled Then Return
         If McLaunchJavaSelected Is Nothing Then Throw New OperationCanceledException 'SelectOrDownloadJava 已经会给予适当的提示
@@ -1182,6 +1186,56 @@ Retry:
             McLaunchLog($"Java 版本设置类别：{Settings.Get(Of Integer)("VersionArgumentJavaV2", McInstanceSelected)}")
         End If
         McLaunchLog("选择的 Java：" & McLaunchJavaSelected.ToString)
+    End Sub
+
+    ''' <summary>
+    ''' 获取当前启动实际使用的支持库列表，并在需要时给出 ARM64 兼容性提醒。
+    ''' ARM64 版 PCL 会根据所选 Java 的架构过滤 Natives：x64 Java 使用 x64 Natives，
+    ''' ARM64 Java 使用 ARM64 Natives；1.13–1.18.2 等旧版 LWJGL 3 会改用 LWJGL 3.3.1（ARM64）。
+    ''' </summary>
+    Private Function McGetLaunchLibs(Instance As McInstance, Java As Java, ShowHint As Boolean) As List(Of McLibEntry)
+        Dim Libs As List(Of McLibEntry) = McLibListGet(Instance, True, "x64") '默认按 x64 处理，保持非 ARM64 环境与原版行为一致
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return Libs
+
+        Dim IsArmJava As Boolean = Java IsNot Nothing AndAlso Java.OsArch IsNot Nothing AndAlso Java.OsArch.Contains("aarch64")
+        If Not IsArmJava Then Return Libs 'x64 Java（模拟运行）需要 x64 Natives
+
+        Libs = McLibListGet(Instance, True, "arm64")
+        If McIsLwjgl2(Libs) Then
+            If ShowHint Then Hint($"检测到该版本正在使用 ARM64 版 Java：{Instance.VersionDisplayName} 基于 LWJGL 2，没有 ARM64 原生库，无法用 ARM64 版 Java 运行，继续启动大概率会崩溃。请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            Return Libs
+        End If
+
+        Dim LwjglVersion = McGetLwjglVersion(Libs)
+        Dim NeedArmLwjgl As Boolean =
+            (LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 1)) OrElse
+            (LwjglVersion Is Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(19, 0))
+        If NeedArmLwjgl Then
+            If ShowHint Then Hint("检测到 1.13–1.18.2 版本正在使用 ARM64 版 Java：原版 LWJGL 不支持 ARM64，将下载并替换为 LWJGL 3.3.1（ARM64）。该方案并不被推荐，LWJGL 3.3.1 可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            Return McApplyArm64Lwjgl3(Libs)
+        End If
+
+        ' 1.19 使用 LWJGL 3.3.1（ARM64 Natives 已由原版提供），无需替换，但仍提醒用户该组合未获推荐
+        If ShowHint AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(20, 0) Then
+            Hint($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java：该版本依赖的 LWJGL 3.3.1（ARM64）并不被推荐，可能导致崩溃或渲染异常；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+        End If
+        Return Libs
+    End Function
+
+    ''' <summary>
+    ''' 准备运行库：根据所选 Java 架构确定实际支持库列表，并下载缺失的文件（例如切换架构后的 Natives 或 LWJGL 3.3.1）。
+    ''' </summary>
+    Private Sub McLaunchPrepareLibs(Loader As LoaderTask(Of Integer, Integer))
+        McLaunchLibsPrepared = McGetLaunchLibs(McInstanceSelected, McLaunchJavaSelected, True)
+        Dim LibFiles As List(Of NetFile) = McLibNetFilesFromTokens(
+            McLaunchLibsPrepared.Where(Function(Entry) Entry.OriginalName IsNot Nothing).ToList())
+        If Not LibFiles.Any() Then Return
+        Dim DownloadLoader As New LoaderDownload("准备运行库", LibFiles)
+        Try
+            DownloadLoader.WaitForExit(c:=Loader.CreateCancellationToken(), p:=Loader.CreateSyncProgressProvider())
+        Finally
+            DownloadLoader.Cancel()
+        End Try
     End Sub
 
 #End Region
@@ -1569,20 +1623,7 @@ NextInstance:
         '支持库
         Dim Cps As New List(Of String)
         Dim OptiFineCp As String = Nothing
-        Dim Libs As List(Of McLibEntry) = McLibListGet(McInstanceSelected, True)
-        ' ARM64：根据 Java 架构处理旧版 LWJGL
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
-           McLaunchJavaSelected IsNot Nothing AndAlso McLaunchJavaSelected.OsArch IsNot Nothing AndAlso McLaunchJavaSelected.OsArch.Contains("aarch64") Then
-            If Libs.Any(Function(Entry) Entry.Name IsNot Nothing AndAlso Entry.Name.StartsWithF("org.lwjgl.lwjgl:")) Then
-                Hint("该版本使用 LWJGL 2，ARM64 版 Java 无法原生运行；请在设置中改用 x64 版 Java（模拟运行）。", HintType.Red)
-            Else
-                Dim LwjglVersion = McGetLwjglVersion(Libs)
-                If LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 0) Then
-                    Hint("检测到 1.13–1.18 版本 + ARM64 Java：将使用 LWJGL 3.3.1（ARM64）替换原版 LWJGL。该组合未获 Mojang 支持，可能导致崩溃；若出现问题，请改用 x64 版 Java。", HintType.Red)
-                    Libs = McApplyArm64Lwjgl3(Libs)
-                End If
-            End If
-        End If
+        Dim Libs As List(Of McLibEntry) = If(McLaunchLibsPrepared, McGetLaunchLibs(McInstanceSelected, McLaunchJavaSelected, False))
         For Each Library As McLibEntry In Libs
             If Library.IsNatives Then Continue For
             If Library.Name IsNot Nothing AndAlso Library.Name = "optifine:OptiFine" Then
@@ -1684,7 +1725,8 @@ NextInstance:
         '解压文件
         McLaunchLog("正在解压 Natives 文件")
         Dim ExistFiles As New List(Of String)
-        For Each Native As McLibEntry In McLibListGet(McInstanceSelected, True)
+        Dim Libs As List(Of McLibEntry) = If(McLaunchLibsPrepared, McGetLaunchLibs(McInstanceSelected, McLaunchJavaSelected, False))
+        For Each Native As McLibEntry In Libs
             If Not Native.IsNatives Then Continue For
             Dim Zip As ZipArchive
             Try
