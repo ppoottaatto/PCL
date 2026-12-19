@@ -108,8 +108,18 @@ for ($i = 0; $i -lt 90; $i++) {
             break
         }
         if ($javaSeen -and $txt -match '启动进程') {
-            Say "game process launched at t=$($i*5+5)s"
-            Start-Sleep -Seconds 20
+            Say "game process launched at t=$($i*5+5)s, waiting 75s..."
+            Start-Sleep -Seconds 75
+            $still = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
+            Say "java still running after 75s: $([bool]$still)"
+            foreach ($gl in @((Join-Path $verDir 'logs\latest.log'), (Join-Path $mc 'logs\latest.log'), (Join-Path $verDir 'crash-reports\*.txt'))) {
+                foreach ($f in (Get-Item $gl -ErrorAction SilentlyContinue)) {
+                    if ($f.Length -gt 0) {
+                        Say "===== game file: $($f.FullName) ($($f.Length) bytes) ====="
+                        Get-Content $f.FullName -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                    }
+                }
+            }
             $finished = $true
             break
         }
