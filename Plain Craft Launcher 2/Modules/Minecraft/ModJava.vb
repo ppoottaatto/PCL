@@ -355,30 +355,18 @@ Public Module ModJava
                     If Range.IsEmpty Then Throw New Exception("Java 版本需求存在冲突，导致没有任何可能适配的 Java，请查看 PCL 的日志了解详细信息！")
 
                     '搜索 Java
-                    Dim PreferX64Java As Boolean =
-                        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
-                        Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) '1.12.2- 使用 LWJGL 2，ARM64 Java 无法运行，优先选择 x64 Java
                     Dim SelectJavaFromJavaList =
                     Function() As Java
                         JavaListRefreshWorker.WaitIfRunning() '等待进行中的搜索结束
-                        Dim ArmJavaFallback As Java = Nothing
                         For Each ChosenJava In Configs.JavaList.Get()
                             If Not ChosenJava.CheckAsync(c).Run() Then '检查
                                 Logger.Warn($"Java 检查失败，将尝试列表中的下一个 Java：{ChosenJava}")
                                 Continue For
                             End If
                             If ChosenJava.Version Is Nothing OrElse Not Range.Contains(ChosenJava.Version) Then Continue For '版本范围
-                            If PreferX64Java AndAlso ChosenJava.OsArch IsNot Nothing AndAlso ChosenJava.OsArch.Contains("aarch64") Then
-                                If ArmJavaFallback Is Nothing Then ArmJavaFallback = ChosenJava
-                                Continue For
-                            End If
                             Logger.Info($"已选定 Java：{ChosenJava}")
                             Return ChosenJava
                         Next
-                        If ArmJavaFallback IsNot Nothing Then
-                            Logger.Info($"已选定 Java（ARM64 版，该版本基于 LWJGL 2，可能无法运行）：{ArmJavaFallback}")
-                            Return ArmJavaFallback
-                        End If
                         Return Nothing
                     End Function
                     p?.Set(0.25)
