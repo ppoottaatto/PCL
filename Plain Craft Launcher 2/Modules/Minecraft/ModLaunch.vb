@@ -241,10 +241,10 @@ NextInner:
         McInstanceSelected.Load()
         If McInstanceSelected.State = McInstance.McInstanceState.Error Then Throw New Exception("Minecraft 存在问题：" & McInstanceSelected.Info)
 
-        ' ARM64：旧版本无法原生运行的说明
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso McInstanceSelected.Version.Valid AndAlso McInstanceSelected.Version.Vanilla < New Version(19, 0) Then
-            MyMsgBox($"当前是 ARM64 版 PCL。{McInstanceSelected.VersionDisplayName} 使用的是 Java 11 及以下或 LWJGL 3.3.0 之前，Mojang 没有提供对应的 ARM64 natives，无法以 ARM64 原生方式启动。" & vbCrLf & vbCrLf &
-                      "如果仍要启动这个版本，请使用 x64 版 Java（游戏会以模拟方式运行，性能较低）；1.19 及以上版本才支持 ARM64 原生。",
+        ' ARM64：没有 ARM64 Natives 时给出说明（不按 MC 版本一刀切，lwjgl3ify 等 mod 可以提升 LWJGL）
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Not McIsArm64NativeCapable(McInstanceSelected) Then
+            MyMsgBox($"当前是 ARM64 版 PCL。{McInstanceSelected.VersionDisplayName} 解析出的 Natives 中没有 ARM64 版本（通常意味着 LWJGL 低于 3.3.0），无法以 ARM64 原生方式启动。" & vbCrLf & vbCrLf &
+                      "可以安装 lwjgl3ify 等把 LWJGL 升到 3.3+ 的 mod 后再试；或者使用 x64 版 Java（模拟运行，性能较低）。",
                       "ARM64 兼容性提示", "我知道了")
         End If
         '检查输入信息

@@ -2206,4 +2206,16 @@ OnLoaded:
         Return Raw
     End Function
 
+    ''' <summary>
+    ''' 判断实例解析后的支持库中是否包含 ARM64 的 Natives（LWJGL 3.3+ 的 natives-windows-arm64）。
+    ''' </summary>
+    Public Function McIsArm64NativeCapable(Instance As McInstance) As Boolean
+        Try
+            Return McLibListGet(Instance, True).Any(Function(Lib) Lib.Name.Contains("natives-windows-arm64"))
+        Catch ex As Exception
+            Logger.Warn(ex, "判断 ARM64 Natives 支持失败")
+            Return False
+        End Try
+    End Function
+
 End Module
