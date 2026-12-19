@@ -1201,8 +1201,16 @@ Retry:
         If Not IsArmJava Then Return Libs 'x64 Java（模拟运行）需要 x64 Natives
 
         Libs = McLibListGet(Instance, True, "arm64")
+
+        ' 低于 1.13 的版本：只做提醒，不检测 lwjgl3ify 等组件，也不强制改用 x64 Java（安装了 lwjgl3ify 等仍可用 ARM64 Java）
+        If Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) Then
+            If ShowHint Then
+                Hint($"{Instance.VersionDisplayName} 低于 1.13，原版使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            End If
+            Return Libs
+        End If
         If McIsLwjgl2(Libs) Then
-            If ShowHint Then Hint($"检测到该版本正在使用 ARM64 版 Java：{Instance.VersionDisplayName} 基于 LWJGL 2，没有 ARM64 原生库，无法用 ARM64 版 Java 运行，继续启动大概率会崩溃。请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            If ShowHint Then Hint($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java，但该版本基于 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
             Return Libs
         End If
 
