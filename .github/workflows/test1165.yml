@@ -1,0 +1,78 @@
+name: Test 1.16.5 ARM64
+
+on:
+  push:
+    branches: [test-1165]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build PCL2 ARM64
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Update Help
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP 'PCL2Help'
+          git clone --depth 1 -b master https://github.com/LTCatt/PCL2Help.git $dst
+          git -C $dst archive --format=zip -o (Join-Path $env:GITHUB_WORKSPACE 'Help.zip') HEAD
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Help.zip') 'Plain Craft Launcher 2\Resources\Help.zip' -Force
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: dotnet restore PCLCS\PCLCS.csproj
+
+      - name: Build ARM64
+        shell: pwsh
+        run: |
+          msbuild "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" /nologo /v:minimal /p:Configuration=Release /p:Platform=AnyCPU
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: PCL2-exe
+          path: Plain Craft Launcher 2\bin\Plain Craft Launcher 2.exe
+          if-no-files-found: error
+
+  test:
+    name: Test 1.16.5 on Windows 11 ARM64
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download exe
+        uses: actions/download-artifact@v4
+        with:
+          name: PCL2-exe
+
+      - name: Run 1.16.5 test
+        shell: pwsh
+        run: ./tools/test-1165.ps1 -Root C:\PCLTest -McVersion 1.16.5
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test1165-evidence
+          path: |
+            C:\PCLTest\evidence\**
+            C:\PCLTest\PCL\*.txt
+            C:\PCLTest\.minecraft\logs\*.log
+          if-no-files-found: warn

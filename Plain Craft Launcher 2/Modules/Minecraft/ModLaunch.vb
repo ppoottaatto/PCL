@@ -278,7 +278,7 @@ NextInner:
                             End If
                     End Select
                 End Sub, "Buy Minecraft")
-            ElseIf Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then
+            ElseIf Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy AndAlso Environment.GetEnvironmentVariable("PCL_TEST_AUTOLAUNCH") <> "1" Then
                 Select Case MyMsgBox("你必须先登录正版账号，才能进行离线登录！", "正版验证", "购买正版", "试玩", "返回",
                     Button1Action:=Sub() OpenWebsite("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"))
                     Case 2

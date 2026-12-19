@@ -143,6 +143,33 @@ RetryCacheCheck:
             MsgBox(ex.GetDisplay(True) & vbCrLf & "PCL 所在路径：" & If(String.IsNullOrEmpty(FilePath), "获取失败", FilePath), MsgBoxStyle.Critical, "PCL 初始化错误")
             FormMain.EndProgramForce(ProcessReturnValues.Exception)
         End Try
+
+        ' 测试用：自动启动指定版本（仅当环境变量 PCL_TEST_AUTOLAUNCH=1 时生效）
+        If Environment.GetEnvironmentVariable("PCL_TEST_AUTOLAUNCH") = "1" Then
+            Try
+                Dim TestFolder As String = Environment.GetEnvironmentVariable("PCL_TEST_MC_FOLDER")
+                Settings.Set("LoginType", CInt(McLoginType.Legacy))
+                Settings.Set("LoginLegacyName", "ARM64Test")
+                Settings.Set("HintBuy", True)
+                If Not String.IsNullOrEmpty(TestFolder) Then McFolderSelected = TestFolder
+                Dim TestVersion As String = If(String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCL_TEST_VERSION")), "1.16.5", Environment.GetEnvironmentVariable("PCL_TEST_VERSION"))
+                Logger.Info($"测试自动启动：准备启动 {TestVersion}，MC 文件夹：{McFolderSelected}")
+                Dim TestTimer As New DispatcherTimer With {.Interval = New TimeSpan(0, 0, 25)}
+                AddHandler TestTimer.Tick, Sub(ts As Object, te As EventArgs)
+                    TestTimer.Stop()
+                    Try
+                        Dim TestInstance As New McInstance(McFolderSelected & "versions\" & TestVersion & "\")
+                        Logger.Info($"测试自动启动：调用 McLaunchStart({TestInstance.PathVersion})")
+                        McLaunchStart(New McLaunchOptions With {.Instance = TestInstance})
+                    Catch ex2 As Exception
+                        Logger.Error(ex2, "测试自动启动失败")
+                    End Try
+                End Sub
+                TestTimer.Start()
+            Catch ex1 As Exception
+                Logger.Error(ex1, "测试自动启动初始化失败")
+            End Try
+        End If
     End Sub
     ''' <summary>
     ''' 要求程序以单例运行。
