@@ -371,6 +371,22 @@ Public Module ModJava
                         If Result IsNot Nothing Then p?.Skip() : Return Result
                         If Not TryFixOrHint Then Return Nothing
 
+                        ' ARM64：优先自动下载 Microsoft OpenJDK 的 Windows ARM64 版本
+                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Range.HasLower Then
+                            Dim ArmJavaMajor As Integer = Range.Lower.Major
+                            If ArmJavaMajor = 11 OrElse ArmJavaMajor = 17 OrElse ArmJavaMajor = 21 OrElse ArmJavaMajor = 25 Then
+                                Try
+                                    Logger.Warn($"电脑中没有合适的 Java，尝试自动下载 ARM64 版 Java {ArmJavaMajor}")
+                                    DownloadArm64Java(ArmJavaMajor, c, p?.SplitTo(0.9))
+                                    Result = SelectJavaFromJavaList()
+                                    If Result IsNot Nothing Then p?.Finish() : Return Result
+                                Catch ex As Exception
+                                    Logger.Warn(ex, "自动下载 ARM64 版本 Java 失败")
+                                End Try
+                            End If
+                        End If
+
+
                         '电脑中没有合适的 Java，获取 Mojang 提供的 Java 下载列表
                         Logger.Warn($"电脑中没有合适的 Java，开始获取 Mojang 提供的 Java 下载列表")
                         Static DownloadListWorker As New RedoableWorker(Of List(Of JavaDownloadInfo))(
@@ -577,6 +593,42 @@ NoForcedJava:
         End Sub}
         Return Loader
 
+    End Function
+
+
+    ''' <summary>
+    ''' ARM64：下载并安装 Microsoft OpenJDK 的 Windows ARM64 版本。
+    ''' </summary>
+    Private Function DownloadArm64Java(Major As Integer, c As CancellationToken, p As ProgressProvider) As Java
+        Dim Url = $"https://aka.ms/download-jdk/microsoft-jdk-{Major}-windows-aarch64.zip"
+        Dim BaseDir = $"{Paths.AppData}.minecraft\runtime\microsoft-jdk-{Major}-arm64\"
+        Dim ZipPath = PathTemp & $"microsoft-jdk-{Major}-arm64.zip"
+        Logger.Info($"开始下载 ARM64 Java {Major}：{Url}")
+
+        Try
+            If DirectoryUtils.Exists(BaseDir) Then DirectoryUtils.Delete(BaseDir)
+            DirectoryUtils.Create(BaseDir)
+            NetDownloadByLoader(Url, ZipPath, p:=p?.SplitTo(0.7))
+            c.ThrowIfCancellationRequested()
+            p?.Set(0.75)
+
+            Logger.Info($"下载完成，正在解压 ARM64 Java 到 {BaseDir}")
+            System.IO.Compression.ZipFile.ExtractToDirectory(ZipPath, BaseDir)
+            p?.Set(0.9)
+
+            Dim JavaExe = Directory.GetFiles(BaseDir, "java.exe", SearchOption.AllDirectories).FirstOrDefault()
+            If JavaExe Is Nothing Then Throw New Exception($"解压后未找到 java.exe（{BaseDir}）")
+            Dim JavaBin = Path.GetDirectoryName(JavaExe) & "\"
+            Dim Result As New Java(JavaBin)
+            If Not Result.CheckAsync(c).Run() Then Throw New Exception($"下载的 ARM64 Java 无法运行：{JavaBin}")
+
+            If Not Configs.JavaList.Get().Contains(Result) Then Configs.JavaList.Edit(Sub(ByRef List) List.Add(Result))
+            p?.Set(0.95)
+            Logger.Info($"ARM64 Java 安装完成：{Result}")
+            Return Result
+        Finally
+            If FileUtils.Exists(ZipPath) Then FileUtils.Delete(ZipPath)
+        End Try
     End Function
 
 #End Region
