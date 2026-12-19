@@ -102,12 +102,7 @@ for ($i = 0; $i -lt 90; $i++) {
     $log = Get-ChildItem $Root -Recurse -Filter 'Log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($log) {
         $txt = Get-Content $log.FullName -Raw -ErrorAction SilentlyContinue
-        if ($txt -match '启动成功！' -or $txt -match 'Minecraft 启动失败' -or $txt -match '启动失败') {
-            Say "log terminal marker found at t=$($i*5+5)s"
-            $finished = $true
-            break
-        }
-        if ($javaSeen -and $txt -match '启动进程') {
+        if ($javaSeen -and $txt -match '已启动游戏进程') {
             Say "game process launched at t=$($i*5+5)s, waiting 75s..."
             Start-Sleep -Seconds 75
             $still = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -117,9 +112,16 @@ for ($i = 0; $i -lt 90; $i++) {
                     if ($f.Length -gt 0) {
                         Say "===== game file: $($f.FullName) ($($f.Length) bytes) ====="
                         Get-Content $f.FullName -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+                    } else {
+                        Say "===== game file empty: $($f.FullName) ====="
                     }
                 }
             }
+            $finished = $true
+            break
+        }
+        if ($txt -match '启动成功！' -or $txt -match 'Minecraft 启动失败') {
+            Say "log terminal marker found at t=$($i*5+5)s"
             $finished = $true
             break
         }
