@@ -2211,7 +2211,7 @@ OnLoaded:
     ''' </summary>
     Public Function McIsArm64NativeCapable(Instance As McInstance) As Boolean
         Try
-            Return McLibListGet(Instance, True).Any(Function(Lib) Lib.Name.Contains("natives-windows-arm64"))
+            Return McLibListGet(Instance, True).Any(Function(Entry) Entry.Name.Contains("natives-windows-arm64"))
         Catch ex As Exception
             Logger.Warn(ex, "判断 ARM64 Natives 支持失败")
             Return False
