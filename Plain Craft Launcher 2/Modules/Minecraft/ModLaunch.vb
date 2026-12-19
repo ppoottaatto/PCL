@@ -1223,10 +1223,7 @@ Retry:
             Return McApplyArm64Lwjgl3(Libs)
         End If
 
-        ' 1.19 使用 LWJGL 3.3.1（ARM64 Natives 已由原版提供），无需替换，但仍提醒用户该组合未获推荐
-        If ShowHint AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(20, 0) Then
-            Hint($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java：该版本依赖的 LWJGL 3.3.1（ARM64）并不被推荐，可能导致崩溃或渲染异常；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
-        End If
+        ' 1.19+ 使用原版自带的 LWJGL 3.3.1（含 natives-windows-arm64），无需替换也无需额外提醒
         Return Libs
     End Function
 
