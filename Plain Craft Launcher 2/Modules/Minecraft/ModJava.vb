@@ -382,17 +382,19 @@ Public Module ModJava
                         If Not TryFixOrHint Then Return Nothing
 
                         ' 自动下载所选发行版的 Java（x64 与 ARM64 通用）
-                        ' ARM64 上低于 1.13 的版本没有原版 ARM64 Natives，保持原有行为，交给 Mojang 的 x64 Java 列表
+                        ' ARM64 上低于 1.13 的版本没有原版 ARM64 Natives，不下载 ARM64 版 Java，仅按需下载 x64 版的 Java 8
                         Dim IsArm64 As Boolean =
                             System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
-                        Dim AllowVendorDownload As Boolean = Not (IsArm64 AndAlso Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0))
-                        If AllowVendorDownload Then
-                            Dim DownloadVendor As Integer = Settings.Get(Of Integer)("LaunchAdvanceJavaDownload")
-                            If IsArm64 AndAlso DownloadVendor = 2 Then
-                                Logger.Warn("GraalVM 未提供 Windows ARM64 构建，自动下载 ARM64 版 Java 时改用 Microsoft OpenJDK")
-                                DownloadVendor = 0
-                            End If
-                            Dim TryFallback As Boolean = False
+                        Dim IsLegacyArm64 As Boolean = IsArm64 AndAlso Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0)
+                        Dim SelectedVendor As Integer = Settings.Get(Of Integer)("LaunchAdvanceJavaDownload")
+                        Dim DownloadVendor As Integer = SelectedVendor
+                        If IsArm64 AndAlso DownloadVendor = 2 Then
+                            Logger.Warn("GraalVM 未提供 Windows ARM64 构建，自动下载 ARM64 版 Java 时改用 Microsoft OpenJDK")
+                            DownloadVendor = 0
+                        End If
+                        Dim DownloadSucceeded As Boolean = False
+                        Dim NoNativeCandidate As Boolean = IsLegacyArm64
+                        If Not IsLegacyArm64 Then
                             Try
                                 Dim VendorMajor As Integer = GetVendorJavaMajor(DownloadVendor, Range, IsArm64)
                                 If VendorMajor > 0 Then
@@ -400,17 +402,18 @@ Public Module ModJava
                                     DownloadVendorJava(DownloadVendor, VendorMajor, IsArm64, c, p?.SplitTo(0.9))
                                     Result = SelectJavaFromJavaList()
                                     If Result IsNot Nothing Then
+                                        DownloadSucceeded = True
                                         p?.Finish() : Return Result
                                     End If
                                 Else
-                                    TryFallback = True
+                                    NoNativeCandidate = True
                                 End If
                             Catch ex As Exception
                                 ex.ThrowIfCanceled()
                                 Logger.Warn(ex, $"自动下载 {GetJavaVendorName(DownloadVendor)} Java 失败")
                             End Try
-                            ' 所选发行版在该架构上没有合适的版本（例如 Zulu 没有 Windows ARM64 的 Java 8/11）时，回退到 Microsoft OpenJDK
-                            If DownloadVendor <> 0 AndAlso TryFallback Then
+                            ' 所选发行版在该架构上没有合适的版本（例如 Zulu 没有 Windows ARM64 的 Java 11）时，回退到 Microsoft OpenJDK
+                            If Not DownloadSucceeded AndAlso NoNativeCandidate AndAlso DownloadVendor <> 0 Then
                                 Try
                                     Dim FallbackMajor As Integer = GetVendorJavaMajor(0, Range, IsArm64)
                                     If FallbackMajor > 0 Then
@@ -418,6 +421,7 @@ Public Module ModJava
                                         DownloadVendorJava(0, FallbackMajor, IsArm64, c, p?.SplitTo(0.9))
                                         Result = SelectJavaFromJavaList()
                                         If Result IsNot Nothing Then
+                                            DownloadSucceeded = True
                                             p?.Finish() : Return Result
                                         End If
                                     End If
@@ -426,6 +430,21 @@ Public Module ModJava
                                     Logger.Warn(ex, "自动下载 Microsoft OpenJDK 失败")
                                 End Try
                             End If
+                        End If
+                        ' ARM64 没有可用的 ARM64 Java 构建且需要 Java 8 时，下载所选发行版的 x64 版 Java 8（模拟运行）
+                        ' 目前只有 Zulu JDK 提供 Windows x64 的 Java 8；Microsoft OpenJDK 与 GraalVM 没有 Java 8，将交给 Mojang 的 x64 列表
+                        If Not DownloadSucceeded AndAlso IsArm64 AndAlso NoNativeCandidate AndAlso SelectedVendor = 1 AndAlso Range.Contains(New Version(8, 0)) Then
+                            Try
+                                Logger.Warn("Zulu JDK 未提供 Windows ARM64 的 Java 8 构建，改为下载 x64 版 Java 8（模拟运行）")
+                                DownloadVendorJava(1, 8, False, c, p?.SplitTo(0.9))
+                                Result = SelectJavaFromJavaList()
+                                If Result IsNot Nothing Then
+                                    p?.Finish() : Return Result
+                                End If
+                            Catch ex As Exception
+                                ex.ThrowIfCanceled()
+                                Logger.Warn(ex, "自动下载 Zulu JDK Java 8（x64）失败")
+                            End Try
                         End If
 
 
@@ -695,24 +714,18 @@ NoForcedJava:
                     If Not String.IsNullOrEmpty(PackageUrl) Then Return PackageUrl
                 Next
                 Throw New Exception($"未找到适用于 Windows {Arch} 的 Zulu JDK {Major} 下载地址")
-            Case 2 ' GraalVM Community：通过 GitHub 发布页查询最新正式版
+            Case 2 ' GraalVM（Oracle GraalVM）：仅提供 x64 构建，从 Oracle 官方下载站获取（GitHub Releases 在国内不可用）
                 If IsArm64 Then Throw New NotSupportedException("GraalVM 未提供 Windows ARM64 构建")
-                Dim ReleasesJson = NetRequestByLoader("https://api.github.com/repos/graalvm/graalvm-ce-builds/releases?per_page=100", IsJson:=True, SimulateBrowserHeaders:=True)
-                Dim Releases = ReleasesJson.DeserializeJson(Of JArray)()
-                Dim AssetPrefix = $"graalvm-community-jdk-{Major}"
-                For Each Release As JObject In Releases
-                    Dim Assets = TryCast(Release("assets"), JArray)
-                    If Assets Is Nothing Then Continue For
-                    For Each Asset As JObject In Assets
-                        Dim AssetName = Asset("name")?.ToString
-                        If String.IsNullOrEmpty(AssetName) Then Continue For
-                        If Not AssetName.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase) Then Continue For
-                        If Not AssetName.EndsWith("_windows-x64_bin.zip", StringComparison.OrdinalIgnoreCase) Then Continue For
-                        Dim AssetUrl = Asset("browser_download_url")?.ToString
-                        If Not String.IsNullOrEmpty(AssetUrl) Then Return AssetUrl
-                    Next
-                Next
-                Throw New Exception($"未找到适用于 Windows x64 的 GraalVM JDK {Major} 下载地址")
+                Select Case Major
+                    Case 17
+                        Return "https://download.oracle.com/graalvm/17/archive/graalvm-jdk-17.0.12_windows-x64_bin.zip"
+                    Case 21
+                        Return "https://download.oracle.com/graalvm/21/latest/graalvm-jdk-21_windows-x64_bin.zip"
+                    Case 25
+                        Return "https://download.oracle.com/graalvm/25/latest/graalvm-jdk-25_windows-x64_bin.zip"
+                    Case Else
+                        Throw New Exception($"未找到适用于 Windows x64 的 GraalVM JDK {Major} 下载地址")
+                End Select
             Case Else ' Microsoft OpenJDK
                 Return $"https://aka.ms/download-jdk/microsoft-jdk-{Major}-windows-{Arch}.zip"
         End Select
