@@ -386,15 +386,35 @@ Public Module ModJava
                         Dim IsArm64 As Boolean =
                             System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
                         Dim IsLegacyArm64 As Boolean = IsArm64 AndAlso Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0)
+                        ' 设置项：0=默认（x64 使用 Mojang 提供的 Java 下载列表，ARM64 使用 Microsoft OpenJDK），1=Microsoft OpenJDK，2=Zulu JDK，3=GraalVM JDK
+                        ' DownloadVendor：0=Microsoft OpenJDK，1=Zulu JDK，2=GraalVM JDK，-1=不使用发行版，直接使用 Mojang 提供的 Java 下载列表
                         Dim SelectedVendor As Integer = Settings.Get(Of Integer)("LaunchAdvanceJavaDownload")
-                        Dim DownloadVendor As Integer = SelectedVendor
-                        If IsArm64 AndAlso DownloadVendor = 2 Then
-                            Logger.Warn("GraalVM 未提供 Windows ARM64 构建，自动下载 ARM64 版 Java 时改用 Microsoft OpenJDK")
-                            DownloadVendor = 0
+                        Dim DownloadVendor As Integer
+                        If IsArm64 Then
+                            Select Case SelectedVendor
+                                Case 2
+                                    DownloadVendor = 1
+                                Case 3
+                                    Logger.Warn("GraalVM 未提供 Windows ARM64 构建，自动下载 ARM64 版 Java 时改用 Microsoft OpenJDK")
+                                    DownloadVendor = 0
+                                Case Else
+                                    DownloadVendor = 0
+                            End Select
+                        Else
+                            Select Case SelectedVendor
+                                Case 1
+                                    DownloadVendor = 0
+                                Case 2
+                                    DownloadVendor = 1
+                                Case 3
+                                    DownloadVendor = 2
+                                Case Else
+                                    DownloadVendor = -1
+                            End Select
                         End If
                         Dim DownloadSucceeded As Boolean = False
                         Dim NoNativeCandidate As Boolean = IsLegacyArm64
-                        If Not IsLegacyArm64 Then
+                        If Not IsLegacyArm64 AndAlso DownloadVendor >= 0 Then
                             Try
                                 Dim VendorMajor As Integer = GetVendorJavaMajor(DownloadVendor, Range, IsArm64)
                                 If VendorMajor > 0 Then
@@ -413,7 +433,7 @@ Public Module ModJava
                                 Logger.Warn(ex, $"自动下载 {GetJavaVendorName(DownloadVendor)} Java 失败")
                             End Try
                             ' 所选发行版在该架构上没有合适的版本（例如 Zulu 没有 Windows ARM64 的 Java 11）时，回退到 Microsoft OpenJDK
-                            If Not DownloadSucceeded AndAlso NoNativeCandidate AndAlso DownloadVendor <> 0 Then
+                            If Not DownloadSucceeded AndAlso NoNativeCandidate AndAlso DownloadVendor > 0 Then
                                 Try
                                     Dim FallbackMajor As Integer = GetVendorJavaMajor(0, Range, IsArm64)
                                     If FallbackMajor > 0 Then
@@ -431,9 +451,9 @@ Public Module ModJava
                                 End Try
                             End If
                         End If
-                        ' ARM64 没有可用的 ARM64 Java 构建且需要 Java 8 时，下载所选发行版的 x64 版 Java 8（模拟运行）
-                        ' 目前只有 Zulu JDK 提供 Windows x64 的 Java 8；Microsoft OpenJDK 与 GraalVM 没有 Java 8，将交给 Mojang 的 x64 列表
-                        If Not DownloadSucceeded AndAlso IsArm64 AndAlso NoNativeCandidate AndAlso SelectedVendor = 1 AndAlso Range.Contains(New Version(8, 0)) Then
+                        ' ARM64 没有可用的 ARM64 Java 构建且需要 Java 8 时，若选择的是 Zulu JDK 则下载其 x64 版 Java 8（模拟运行）
+                        ' Microsoft OpenJDK 与 GraalVM 未提供 Java 8，将交给 Mojang 提供的 Java 下载列表
+                        If Not DownloadSucceeded AndAlso IsArm64 AndAlso NoNativeCandidate AndAlso SelectedVendor = 2 AndAlso Range.Contains(New Version(8, 0)) Then
                             Try
                                 Logger.Warn("Zulu JDK 未提供 Windows ARM64 的 Java 8 构建，改为下载 x64 版 Java 8（模拟运行）")
                                 DownloadVendorJava(1, 8, False, c, p?.SplitTo(0.9))

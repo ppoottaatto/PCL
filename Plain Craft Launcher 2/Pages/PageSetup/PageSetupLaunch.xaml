@@ -280,6 +280,7 @@
                     <local:MyComboBox x:Name="ComboAdvanceJavaDownload" local:SettingService.Key="LaunchAdvanceJavaDownload"
                                       Grid.Row="9" Grid.ColumnSpan="2" Grid.Column="1"
                                       ToolTip="自动下载 Java 时使用的发行版。">
+                        <local:MyComboBoxItem Content="默认" ToolTip="x64 使用 Mojang 提供的 Java 下载列表，ARM64 使用 Microsoft OpenJDK。" />
                         <local:MyComboBoxItem Content="Microsoft OpenJDK" />
                         <local:MyComboBoxItem Content="Zulu JDK" />
                         <local:MyComboBoxItem Content="GraalVM JDK" />

@@ -480,19 +480,39 @@ PreFin:
     'Java 下载源提示
     Private Sub ComboAdvanceJavaDownload_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboAdvanceJavaDownload.SelectionChanged
         If AniControlEnabled <> 0 Then Return
+        Dim IsArm64 As Boolean = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
         Dim Message As String = ""
         Select Case ComboAdvanceJavaDownload.SelectedIndex
-            Case 1
-                Message = "Zulu JDK 未提供 Windows ARM64 的 Java 11 构建。" & vbCrLf &
-                          "在 ARM64 设备上自动下载 Java 11 时，将改为下载 Microsoft OpenJDK。"
-            Case 2
-                Message = "GraalVM 未提供任何 Windows ARM64 构建。" & vbCrLf &
-                          "在 ARM64 设备上自动下载 Java 时，将改为下载 Microsoft OpenJDK。"
+            Case 1 ' Microsoft OpenJDK
+                If IsArm64 Then
+                    Message = "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。" & vbCrLf &
+                              "Microsoft OpenJDK 未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
+                Else
+                    Message = "Microsoft OpenJDK 未提供 Java 8 构建。" & vbCrLf &
+                              "自动下载 Java 8 时，将使用 Mojang 提供的 Java 下载列表。"
+                End If
+            Case 2 ' Zulu JDK
+                If IsArm64 Then
+                    Message = "Zulu JDK 未提供 Windows ARM64 的 Java 11 构建。" & vbCrLf &
+                              "在 ARM64 设备上自动下载 Java 11 时，将改为下载 Microsoft OpenJDK。" & vbCrLf &
+                              "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。"
+                End If
+            Case 3 ' GraalVM JDK
+                If IsArm64 Then
+                    Message = "GraalVM 未提供任何 Windows ARM64 构建。" & vbCrLf &
+                              "在 ARM64 设备上自动下载 Java 时，将改为下载 Microsoft OpenJDK。" & vbCrLf &
+                              "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。" & vbCrLf &
+                              "GraalVM 与 Microsoft OpenJDK 均未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
+                Else
+                    Message = "GraalVM 未提供 Java 8 构建。" & vbCrLf &
+                              "自动下载 Java 8 时，将使用 Mojang 提供的 Java 下载列表。"
+                End If
+            Case Else ' 默认：x64 使用 Mojang 提供的 Java 下载列表，ARM64 使用 Microsoft OpenJDK
+                If IsArm64 Then
+                    Message = "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。" & vbCrLf &
+                              "Microsoft OpenJDK 未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
+                End If
         End Select
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 Then
-            Dim Java8Hint = "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。"
-            Message = If(Message = "", Java8Hint, Message & vbCrLf & Java8Hint)
-        End If
         If Message <> "" Then MyMsgBox(Message, "提示")
     End Sub
 

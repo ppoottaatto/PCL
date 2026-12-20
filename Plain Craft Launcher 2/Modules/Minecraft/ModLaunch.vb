@@ -1205,12 +1205,12 @@ Retry:
         ' 低于 1.13 的版本：只做提醒，不检测 lwjgl3ify 等组件，也不强制改用 x64 Java（安装了 lwjgl3ify 等仍可用 ARM64 Java）
         If Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) Then
             If ShowHint Then
-                Hint($"{Instance.VersionDisplayName} 低于 1.13，原版使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+                MyMsgBox($"{Instance.VersionDisplayName} 低于 1.13，原版使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             End If
             Return Libs
         End If
         If McIsLwjgl2(Libs) Then
-            If ShowHint Then Hint($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java，但该版本基于 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            If ShowHint Then MyMsgBox($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java，但该版本基于 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             Return Libs
         End If
 
@@ -1219,7 +1219,7 @@ Retry:
             (LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 1)) OrElse
             (LwjglVersion Is Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(19, 0))
         If NeedArmLwjgl Then
-            If ShowHint Then Hint("检测到 1.13–1.18.2 版本正在使用 ARM64 版 Java：原版 LWJGL 不支持 ARM64，将下载并替换为 LWJGL 3.3.1（ARM64）。该方案并不被推荐，LWJGL 3.3.1 可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", HintType.Red)
+            If ShowHint Then MyMsgBox("检测到 1.13–1.18.2 版本正在使用 ARM64 版 Java：原版 LWJGL 不支持 ARM64，将下载并替换为 LWJGL 3.3.1（ARM64）。该方案并不被推荐，LWJGL 3.3.1 可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             Return McApplyArm64Lwjgl3(Libs)
         End If
 
