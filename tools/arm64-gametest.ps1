@@ -1,22 +1,217 @@
 param(
-    [string]$Root = 'C:\PCLTest'
+    [string]$Root = 'C:\PCLTest',
+    [ValidateSet('llvmpipe', 'lavapipe')]
+    [string]$Mode = 'llvmpipe'
 )
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $mcVersion = '26.4'
-
-function Say($m) { Write-Host "[264] $m" }
+$MesaVersion = '26.3.2'
+$MesaBase = "https://github.com/mmozeiko/build-mesa/releases/download/$MesaVersion"
 
 New-Item -ItemType Directory $Root -Force | Out-Null
-Remove-Item (Join-Path $Root 'PCL') -Recurse -Force -ErrorAction SilentlyContinue
+$script:summary = Join-Path $Root 'summary.txt'
+Set-Content -Path $script:summary -Value "[$Mode] start $(Get-Date -Format o)" -Encoding UTF8
+
+function Say($m) {
+    $line = "[$Mode] $m"
+    Write-Host $line
+    Add-Content -Path $script:summary -Value $line -Encoding UTF8
+}
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class W {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SwitchToThisWindow(IntPtr h, bool altTab);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  public struct RECT { public int Left, Top, Right, Bottom; }
+}
+"@
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+
+function PressKey([byte]$vk) {
+    $scan = [byte]([W]::MapVirtualKey([uint32]$vk, 0))
+    [W]::keybd_event($vk, $scan, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
+    [W]::keybd_event($vk, $scan, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
+    $down = 1 + ([long]$scan * 65536)
+    $up = $down + 3221225472
+    if ($script:hwnd -ne [IntPtr]::Zero) {
+        [void][W]::PostMessage($script:hwnd, 0x0100, [IntPtr][long]$vk, [IntPtr]$down)
+        Start-Sleep -Milliseconds 80
+        [void][W]::PostMessage($script:hwnd, 0x0101, [IntPtr][long]$vk, [IntPtr]$up)
+    }
+}
+
+function Save-WindowShot([string]$path) {
+    try {
+        $r = New-Object W+RECT
+        [void][W]::GetWindowRect($script:hwnd, [ref]$r)
+        $bw = $r.Right - $r.Left; $bh = $r.Bottom - $r.Top
+        if ($bw -le 0 -or $bh -le 0) { Say "window rect invalid: $bw x $bh"; return }
+        $bmp = New-Object System.Drawing.Bitmap $bw, $bh
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $hdc = $g.GetHdc(); [void][W]::PrintWindow($script:hwnd, $hdc, 2); $g.ReleaseHdc($hdc); $g.Dispose()
+        $bmp.Save($path)
+        Say "saved window shot $path (${bw}x${bh})"
+    } catch { Say "window shot fail: $($_.Exception.Message)" }
+}
+
+function Save-ScreenShot([string]$path) {
+    try {
+        $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+        $g.Dispose()
+        $bmp.Save($path)
+        Say "saved screen shot $path ($($b.Width)x$($b.Height))"
+    } catch { Say "screen shot fail: $($_.Exception.Message)" }
+}
+
+function Find-JavaWindow([int]$targetPid) {
+    $script:enumHwnd = [IntPtr]::Zero
+    $script:enumTitle = ''
+    $script:targetPid = $targetPid
+    $cb = [W+EnumWindowsProc]{
+        param($h, $l)
+        $p = [uint32]0
+        [void][W]::GetWindowThreadProcessId($h, [ref]$p)
+        if ($p -eq $script:targetPid -and [W]::IsWindowVisible($h)) {
+            $sb = New-Object System.Text.StringBuilder 512
+            [void][W]::GetWindowText($h, $sb, 512)
+            $t = $sb.ToString()
+            if ($script:enumHwnd -eq [IntPtr]::Zero) {
+                $script:enumHwnd = $h
+                $script:enumTitle = $t
+            }
+            if ($t -like '*Minecraft*') {
+                $script:enumHwnd = $h
+                $script:enumTitle = $t
+                return $false
+            }
+        }
+        return $true
+    }
+    [void][W]::EnumWindows($cb, [IntPtr]::Zero)
+    if ($script:enumHwnd -ne [IntPtr]::Zero) { return @($script:enumHwnd, $script:enumTitle) }
+    return $null
+}
+
+function Focus-GameWindow() {
+    [void][W]::ShowWindow($script:hwnd, 9)
+    [void][W]::SetForegroundWindow($script:hwnd)
+    [void][W]::BringWindowToTop($script:hwnd)
+    [void][W]::SwitchToThisWindow($script:hwnd, $true)
+    Start-Sleep -Milliseconds 600
+    try {
+        $r = New-Object W+RECT
+        [void][W]::GetWindowRect($script:hwnd, [ref]$r)
+        $x = [int]($r.Left + ($r.Right - $r.Left) * 0.92)
+        $y = [int]($r.Top + ($r.Bottom - $r.Top) * 0.08)
+        [void][W]::SetCursorPos($x, $y)
+        [W]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+        [W]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 400
+    } catch { Say "focus click fail: $($_.Exception.Message)" }
+}
+
+Say "Mode: $Mode / MC $mcVersion / Mesa $MesaVersion"
+Say "OS: $([System.Environment]::OSVersion.VersionString) / $env:PROCESSOR_ARCHITECTURE / session=$env:SESSIONNAME / interactive=$([Environment]::UserInteractive)"
+try {
+    $vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion), status $($_.Status))" }
+    Say "Video controllers: $($vc -join ' | ')"
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    Say "Primary screen: $($scr.Width)x$($scr.Height)"
+} catch { Say "diag fail: $($_.Exception.Message)" }
+foreach ($dll in @('C:\Windows\System32\vulkan-1.dll', 'C:\Windows\System32\opengl32.dll')) {
+    if (Test-Path $dll) {
+        $vi = (Get-Item $dll).VersionInfo
+        Say "System DLL: $dll size=$((Get-Item $dll).Length) version=$($vi.FileVersion) desc=$($vi.FileDescription)"
+    } else { Say "System DLL missing: $dll" }
+}
 
 # ---------- 1. PCL ----------
+Remove-Item (Join-Path $Root 'PCL') -Recurse -Force -ErrorAction SilentlyContinue
 $exe = Join-Path $Root 'Plain Craft Launcher 2.exe'
 Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Plain Craft Launcher 2.exe') $exe -Force
 Say "PCL exe: $((Get-Item $exe).Length) bytes"
 
-# ---------- 2. Minecraft 26.4 files ----------
+# ---------- 2. Mesa (software renderer) ----------
+$mesaDir = Join-Path $Root 'mesa'
+New-Item -ItemType Directory $mesaDir -Force | Out-Null
+$mesa7z = Join-Path $Root "mesa-$Mode-arm64.7z"
+if ($Mode -eq 'lavapipe') {
+    Say "Downloading mesa-lavapipe-arm64-$MesaVersion.7z ..."
+    Invoke-WebRequest "$MesaBase/mesa-lavapipe-arm64-$MesaVersion.7z" -OutFile $mesa7z -TimeoutSec 300
+} else {
+    Say "Downloading mesa-llvmpipe-arm64-$MesaVersion.7z ..."
+    Invoke-WebRequest "$MesaBase/mesa-llvmpipe-arm64-$MesaVersion.7z" -OutFile $mesa7z -TimeoutSec 300
+}
+$mesaExtract = Join-Path $mesaDir $Mode
+New-Item -ItemType Directory $mesaExtract -Force | Out-Null
+& (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $mesa7z -C $mesaExtract
+$mesaFiles = (Get-ChildItem $mesaExtract -File | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ', '
+Say "Mesa extracted: $mesaFiles"
+
+if ($Mode -eq 'lavapipe') {
+    $icd = Join-Path $mesaExtract 'lvp_icd.aarch64.json'
+    if (Test-Path $icd) {
+        $env:VK_DRIVER_FILES = $icd
+        $env:VK_ICD_FILENAMES = $icd
+        $env:VK_LOADER_DEBUG = 'error,warn'
+        Say "VK_DRIVER_FILES=$icd"
+    } else {
+        Say 'ERROR: lvp_icd.aarch64.json missing'
+    }
+} else {
+    Remove-Item Env:VK_DRIVER_FILES -ErrorAction SilentlyContinue
+    Remove-Item Env:VK_ICD_FILENAMES -ErrorAction SilentlyContinue
+}
+
+# ---------- 3. Install Microsoft OpenJDK 25 ARM64 ----------
+$jdk25zip = Join-Path $env:TEMP 'jdk25-arm64.zip'
+Say 'Downloading Microsoft OpenJDK 25 ARM64...'
+Invoke-WebRequest 'https://aka.ms/download-jdk/microsoft-jdk-25-windows-aarch64.zip' -OutFile $jdk25zip -TimeoutSec 600
+New-Item -ItemType Directory 'C:\Program Files\Microsoft' -Force | Out-Null
+Get-ChildItem 'C:\Program Files\Microsoft' -Directory -Filter 'jdk-25*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($jdk25zip, 'C:\Program Files\Microsoft')
+$jdk25 = Get-ChildItem 'C:\Program Files\Microsoft' -Directory -Filter 'jdk-25*' | Select-Object -First 1
+Say "Installed JDK25: $($jdk25.FullName)"
+& (Join-Path $jdk25.FullName 'bin\java.exe') -version 2>&1 | ForEach-Object { Say "JDK25: $_" }
+
+if ($Mode -eq 'llvmpipe') {
+    $mesaGl = Join-Path $mesaExtract 'opengl32.dll'
+    if (Test-Path $mesaGl) {
+        $dst = Join-Path $jdk25.FullName 'bin\opengl32.dll'
+        Copy-Item $mesaGl $dst -Force
+        Say "Copied Mesa opengl32.dll -> $dst ($((Get-Item $dst).Length) bytes)"
+    } else {
+        Say 'ERROR: Mesa opengl32.dll missing'
+    }
+}
+
+# ---------- 4. Minecraft 26.4 files ----------
 $mc = Join-Path $Root '.minecraft'
 $verDir = Join-Path $mc "versions\$mcVersion"
 New-Item -ItemType Directory $verDir, (Join-Path $mc 'libraries'), (Join-Path $mc 'assets\indexes') -Force | Out-Null
@@ -28,6 +223,7 @@ Invoke-WebRequest $json.downloads.client.url -OutFile (Join-Path $verDir "$mcVer
 Say "client jar: $((Get-Item (Join-Path $verDir "$mcVersion.jar")).Length) bytes"
 
 $libCount = 0
+$libFail = 0
 foreach ($lib in $json.libraries) {
     $art = $lib.downloads.artifact
     if (-not $art -or -not $art.url) { continue }
@@ -35,11 +231,10 @@ foreach ($lib in $json.libraries) {
     if (Test-Path $dest) { continue }
     New-Item -ItemType Directory (Split-Path $dest) -Force | Out-Null
     try { Invoke-WebRequest $art.url -OutFile $dest -TimeoutSec 120; $libCount++ }
-    catch { Say "lib fail: $($art.url)" }
+    catch { $libFail++; Say "lib fail: $($art.url)" }
 }
-Say "libraries downloaded: $libCount"
+Say "libraries downloaded: $libCount (failed $libFail)"
 
-# assets
 if ($json.assetIndex) {
     $assetIndexPath = Join-Path $mc "assets\indexes\$($json.assetIndex.id).json"
     Invoke-WebRequest $json.assetIndex.url -OutFile $assetIndexPath
@@ -56,121 +251,193 @@ if ($json.assetIndex) {
             Invoke-WebRequest "https://resources.download.minecraft.net/$($h.Substring(0,2))/$h" -OutFile $p -TimeoutSec 60
         } catch { }
     } -ThrottleLimit 32
-    Say "assets downloaded"
+    Say 'assets downloaded'
 }
 
-# ---------- 3. settings ----------
+# ---------- 5. settings / start PCL ----------
 $reg = 'HKCU:\Software\PCLDebug'
 New-Item -Path $reg -Force | Out-Null
 New-ItemProperty -Path $reg -Name 'SystemEulaVersion' -Value 2 -PropertyType DWord -Force | Out-Null
-Say 'registry EULA=2'
-
-# ---------- 4. start PCL with auto launch ----------
+Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+Remove-Item Env:JDK_HOME -ErrorAction SilentlyContinue
 $env:PCL_TEST_AUTOLAUNCH = '1'
 $pcl = Start-Process -FilePath $exe -WorkingDirectory $Root -PassThru
 Say "PCL pid=$($pcl.Id)"
+$t0 = Get-Date
 
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class W {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-  [DllImport("user32.dll")] public static extern IntPtr PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  public struct RECT { public int Left, Top, Right, Bottom; }
-}
-"@
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-
-function PressKey([byte]$vk) {
-    [W]::keybd_event($vk, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 80
-    [W]::keybd_event($vk, 0, 2, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 80
-}
-
-# wait for the game window
+$javaSeen = $false
 $hwnd = [IntPtr]::Zero
-for ($i = 0; $i -lt 36; $i++) {
+$winTitle = ''
+for ($i = 0; $i -lt 90; $i++) {
     Start-Sleep -Seconds 10
-    $java = Get-Process java -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($java) {
-        $java.Refresh()
-        $t = $java.MainWindowTitle
-        Say "t=$($i*10+10)s java title='$t' hwnd=$($java.MainWindowHandle)"
-        if ($t -like '*Minecraft*') { $hwnd = [IntPtr]$java.MainWindowHandle; break }
+    $t = [int]((Get-Date) - $t0).TotalSeconds
+    $procs = @(Get-Process java -ErrorAction SilentlyContinue)
+    if ($procs.Count -gt 0) {
+        $jp = $procs | Sort-Object StartTime -Descending | Select-Object -First 1
+        if (-not $javaSeen) {
+            $javaSeen = $true
+            $javaInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$($jp.Id)" -ErrorAction SilentlyContinue
+            Say "t=${t}s java appeared: pid=$($jp.Id) exe=$($jp.Path)"
+            if ($javaInfo -and $javaInfo.CommandLine) {
+                Say "java cmdline: $($javaInfo.CommandLine)"
+                Add-Content -Path (Join-Path $Root 'java-cmdline.txt') -Value $javaInfo.CommandLine -Encoding UTF8
+            }
+        }
+        $h = [IntPtr]$jp.MainWindowHandle
+        $ttl = $jp.MainWindowTitle
+        if ($h -eq [IntPtr]::Zero) {
+            $res = Find-JavaWindow $jp.Id
+            if ($res) { $h = $res[0]; $ttl = $res[1] }
+        }
+        if ($h -ne [IntPtr]::Zero) {
+            $hwnd = $h; $winTitle = $ttl
+            Say "t=${t}s game window found: hwnd=$hwnd title='$winTitle'"
+            break
+        }
+        Say "t=${t}s java running, window not yet created"
+    } elseif ($javaSeen) {
+        Say "t=${t}s java exited before window appeared"
+        break
     } else {
-        Say "t=$($i*10+10)s no java"
+        if ($i % 3 -eq 2) { Say "t=${t}s waiting for java" }
     }
+    if ($pcl.HasExited) { Say "PCL exited code=$($pcl.ExitCode) at t=${t}s"; break }
+}
+
+$screenshotDirs = @((Join-Path $verDir 'screenshots'), (Join-Path $mc 'screenshots'))
+function Get-Shots {
+    $list = @()
+    foreach ($d in $screenshotDirs) {
+        if (Test-Path $d) { $list += Get-ChildItem $d -Filter *.png -ErrorAction SilentlyContinue }
+    }
+    return $list
 }
 
 if ($hwnd -ne [IntPtr]::Zero) {
-    [void][W]::ShowWindow($hwnd, 9)
-    [void][W]::SetForegroundWindow($hwnd)
-    Start-Sleep -Seconds 2
-    Say 'sending F3'
-    PressKey 0x72
-    [void][W]::PostMessage($hwnd, 0x0100, [IntPtr]0x72, [IntPtr]0)
-    [void][W]::PostMessage($hwnd, 0x0101, [IntPtr]0x72, [IntPtr]0)
-    Start-Sleep -Seconds 3
-    Say 'sending F2'
-    PressKey 0x71
-    [void][W]::PostMessage($hwnd, 0x0100, [IntPtr]0x71, [IntPtr]0)
-    [void][W]::PostMessage($hwnd, 0x0101, [IntPtr]0x71, [IntPtr]0)
-    Start-Sleep -Seconds 4
+    $script:hwnd = $hwnd
+    Focus-GameWindow
 
-    # screen + window capture
-    try {
-        $r = New-Object W+RECT
-        [void][W]::GetWindowRect($hwnd, [ref]$r)
-        $bw = $r.Right - $r.Left; $bh = $r.Bottom - $r.Top
-        $bmp = New-Object System.Drawing.Bitmap $bw, $bh
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        $hdc = $g.GetHdc(); [void][W]::PrintWindow($hwnd, $hdc, 2); $g.ReleaseHdc($hdc); $g.Dispose()
-        $bmp.Save((Join-Path $Root 'game-window.png'))
-        Say "game window shot ${bw}x${bh}"
-    } catch { Say "window shot fail: $($_.Exception.Message)" }
+    # wait for title-screen resources to finish loading (software rendering can be slow)
+    $mcLog = Join-Path $verDir 'logs\latest.log'
+    $ready = $false
+    for ($j = 0; $j -lt 54; $j++) {
+        Start-Sleep -Seconds 10
+        $t = [int]((Get-Date) - $t0).TotalSeconds
+        $alive = @(Get-Process java -ErrorAction SilentlyContinue).Count -gt 0
+        $txt = ''
+        if (Test-Path $mcLog) { $txt = Get-Content $mcLog -Raw -ErrorAction SilentlyContinue }
+        if ($txt -match 'Sound engine started') {
+            Say "t=${t}s title screen likely ready (Sound engine started), settling 20s"
+            Start-Sleep -Seconds 20
+            $ready = $true
+            break
+        }
+        if ($txt -match 'OpenAL initialized') {
+            Say "t=${t}s title screen likely ready (OpenAL initialized), settling 20s"
+            Start-Sleep -Seconds 20
+            $ready = $true
+            break
+        }
+        if ($txt -match 'Reloading ResourceManager' -and $txt -match 'Created: ') {
+            Say "t=${t}s title screen likely ready (resource reload created atlases), settling 20s"
+            Start-Sleep -Seconds 20
+            $ready = $true
+            break
+        }
+        if ($txt -match 'Stopping!|FATAL ERROR') {
+            Say "t=${t}s MC log indicates crash/stop: $($Matches[0])"
+            break
+        }
+        if (-not $alive) {
+            Say "t=${t}s java process exited while waiting for title screen"
+            break
+        }
+        if ($j % 3 -eq 2) {
+            $tail = ''
+            if ($txt) { $tail = ($txt -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 1) }
+            Say "t=${t}s waiting for title screen; last log: $tail"
+        }
+    }
+    if (-not $ready) {
+        if (@(Get-Process java -ErrorAction SilentlyContinue).Count -gt 0) {
+            Say 'readiness markers not confirmed, waiting extra 60s before keys'
+            Start-Sleep -Seconds 60
+        }
+    }
 
-    try {
-        $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-        $bmp.Save((Join-Path $Root 'screen.png'))
-        Say 'screen shot saved'
-    } catch { Say "screen shot fail: $($_.Exception.Message)" }
+    $before = @(Get-Shots | ForEach-Object { $_.FullName })
+    Say "screenshots before keys: $($before.Count)"
+
+    if (@(Get-Process java -ErrorAction SilentlyContinue).Count -gt 0) {
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            Say "attempt ${attempt}: focus + F3"
+            Focus-GameWindow
+            PressKey 0x72
+            Start-Sleep -Seconds 20
+            Save-WindowShot (Join-Path $Root "game-f3-window-a$attempt.png")
+            Save-ScreenShot (Join-Path $Root "screen-f3-a$attempt.png")
+            Say "attempt ${attempt}: F2"
+            PressKey 0x71
+            $got = $false
+            for ($k = 0; $k -lt 12; $k++) {
+                Start-Sleep -Seconds 5
+                $after = @(Get-Shots)
+                $newShots = @($after | Where-Object { $before -notcontains $_.FullName })
+                if ($newShots.Count -gt 0) {
+                    $desc = ($newShots | ForEach-Object { "$($_.FullName) ($($_.Length) bytes)" }) -join ' ; '
+                    Say "new game screenshot(s): $desc"
+                    $got = $true
+                    break
+                }
+            }
+            Save-WindowShot (Join-Path $Root 'game-window.png')
+            Save-ScreenShot (Join-Path $Root 'screen.png')
+            if ($got) { break }
+            Say "attempt ${attempt}: no F2 screenshot detected yet"
+            if ($attempt -eq 1) {
+                Say 'retrying keys with longer waits'
+                Start-Sleep -Seconds 10
+            }
+        }
+    } else {
+        Say 'java not running at key-send stage'
+    }
 } else {
     Say 'game window not found'
 }
 
-# ---------- 5. collect ----------
-$shots = @()
-foreach ($d in @((Join-Path $mc "versions\$mcVersion\screenshots"), (Join-Path $mc 'screenshots'))) {
-    if (Test-Path $d) { $shots += Get-ChildItem $d -Filter *.png -ErrorAction SilentlyContinue }
-}
-Say "game screenshots: $($shots.Count)"
-$shots | ForEach-Object { Say "  $($_.FullName) $($_.Length)" }
+# ---------- 6. collect ----------
+$shots = @(Get-Shots)
+Say "game screenshots total: $($shots.Count)"
 $shotDir = Join-Path $Root 'shots'
 New-Item -ItemType Directory $shotDir -Force | Out-Null
-$shots | ForEach-Object { Copy-Item $_.FullName (Join-Path $shotDir $_.Name) -Force }
+foreach ($s in $shots) {
+    Say "  $($s.FullName) $($s.Length)"
+    Copy-Item $s.FullName (Join-Path $shotDir $s.Name) -Force
+}
 
 $pclLog = Join-Path $Root 'PCL\Log1.txt'
 if (Test-Path $pclLog) {
     Say '===== PCL log tail ====='
-    Get-Content $pclLog | Select-Object -Last 60 | ForEach-Object { Say $_ }
+    Get-Content $pclLog | Select-Object -Last 80 | ForEach-Object { Say $_ }
 }
-foreach ($lg in @((Join-Path $mc "versions\$mcVersion\logs\latest.log"), (Join-Path $mc 'logs\latest.log'))) {
+foreach ($lg in @((Join-Path $verDir 'logs\latest.log'), (Join-Path $mc 'logs\latest.log'))) {
     if (Test-Path $lg) {
-        Say "===== MC log: $lg ====="
-        Get-Content $lg | Select-Object -First 60 | ForEach-Object { Say $_ }
-        Get-Content $lg | Select-Object -Last 40 | ForEach-Object { Say $_ }
+        Say "===== MC log: $lg ($((Get-Item $lg).Length) bytes) ====="
+        Get-Content $lg | Select-Object -First 80 | ForEach-Object { Say $_ }
+        Say '----- tail -----'
+        Get-Content $lg | Select-Object -Last 80 | ForEach-Object { Say $_ }
         Copy-Item $lg (Join-Path $Root 'mc-latest.log') -Force
     }
 }
+$crashDir = Join-Path $verDir 'crash-reports'
+if (Test-Path $crashDir) {
+    foreach ($c in Get-ChildItem $crashDir -Filter *.txt -ErrorAction SilentlyContinue) {
+        Say "===== crash report: $($c.FullName) ====="
+        Get-Content $c.FullName | Select-Object -First 80 | ForEach-Object { Say $_ }
+    }
+}
 
-if (-not $pcl.HasExited) { Stop-Process -Id $pcl.Id -Force }
+if (-not $pcl.HasExited) { Stop-Process -Id $pcl.Id -Force -ErrorAction SilentlyContinue }
 Get-Process java -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'done'

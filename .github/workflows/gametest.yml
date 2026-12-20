@@ -28,26 +28,37 @@ jobs:
 
   gametest:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [llvmpipe, lavapipe]
     runs-on: windows-11-arm
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           name: PCL2-exe
-      - name: Run game test
+      - name: Run game test (${{ matrix.mode }})
         shell: pwsh
-        run: ./tools/arm64-gametest.ps1 -Root C:\PCLTest
+        run: ./tools/arm64-gametest.ps1 -Root C:\PCLTest -Mode ${{ matrix.mode }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gametest-evidence
+          name: gametest-${{ matrix.mode }}-evidence
           path: |
             C:\PCLTest\summary.txt
             C:\PCLTest\game-window.png
             C:\PCLTest\screen.png
+            C:\PCLTest\game-f3-window-*.png
+            C:\PCLTest\screen-f3-*.png
             C:\PCLTest\mc-latest.log
+            C:\PCLTest\java-cmdline.txt
             C:\PCLTest\shots\*.png
             C:\PCLTest\PCL\*.txt
             C:\PCLTest\.minecraft\logs\*.log
+            C:\PCLTest\.minecraft\versions\26.4\logs\*.log
+            C:\PCLTest\.minecraft\versions\26.4\screenshots\*.png
+            C:\PCLTest\.minecraft\screenshots\*.png
+            C:\PCLTest\.minecraft\versions\26.4\crash-reports\*.txt
           if-no-files-found: warn
