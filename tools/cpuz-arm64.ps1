@@ -356,6 +356,34 @@ $exe = Join-Path $exeDir 'cpuz_arm64.exe'
 if (-not (Test-Path $exe)) { Say 'ERROR: cpuz_arm64.exe missing after extract'; exit 1 }
 Say "exe=$exe size=$((Get-Item $exe).Length)"
 
+function Minimize-RunnerConsole {
+    foreach ($w in @(Get-TopWindows)) {
+        if ($w.Title -match 'HostedComputeAgent|hosted-compute-agent' -or ($w.Proc -eq 'WindowsTerminal' -and $w.Title -match 'ProgramData')) {
+            Say "minimizing runner console: [$($w.Proc) pid=$($w.Pid) hwnd=$($w.Hwnd)] '$($w.Title)'"
+            [void][W]::ShowWindow($w.Hwnd, 6)
+        }
+    }
+    Start-Sleep -Milliseconds 500
+}
+
+function Find-CpuzWindow([int]$procId, [int]$timeoutSec) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    $n = 0
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $n++
+        foreach ($w in @(Get-TopWindows)) {
+            if ($w.Pid -ne $procId) { continue }
+            $rr = New-Object W+RECT
+            [void][W]::GetWindowRect($w.Hwnd, [ref]$rr)
+            $rw = $rr.Right - $rr.Left; $rh = $rr.Bottom - $rr.Top
+            if (($n % 10) -eq 0) { Say "waiting cpuz window: hwnd=$($w.Hwnd) class='$($w.Class)' title='$($w.Title)' rect=${rw}x${rh}" }
+            if ($w.Title -match 'CPU-Z' -and $rw -gt 100 -and $rh -gt 100) { return $w.Hwnd }
+        }
+    }
+    return [IntPtr]::Zero
+}
+
 # 2. Clean desktop overlays (Windows OOBE privacy screen, search popup, etc.)
 Close-BlockingWindows
 
@@ -369,11 +397,7 @@ for ($i = 0; $i -lt 40; $i++) {
     $p.Refresh()
     if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
 }
-if ($hwnd -eq [IntPtr]::Zero) {
-    foreach ($w in @(Get-TopWindows)) {
-        if ($w.Pid -eq $p.Id -and $w.Title) { $hwnd = $w.Hwnd; break }
-    }
-}
+if ($hwnd -eq [IntPtr]::Zero) { $hwnd = Find-CpuzWindow $p.Id 20 }
 if ($hwnd -eq [IntPtr]::Zero) {
     Say 'ERROR: no main window found'
     Save-ScreenShot (Join-Path $outDir 'screen-no-window.png')
@@ -382,6 +406,7 @@ if ($hwnd -eq [IntPtr]::Zero) {
 }
 Say "main window: $(Describe-Window $hwnd)"
 Start-Sleep -Seconds 3
+Minimize-RunnerConsole
 foreach ($w in @(Get-TopWindows)) { Say "top: [$($w.Proc) pid=$($w.Pid) class='$($w.Class)'] '$($w.Title)' hwnd=$($w.Hwnd)" }
 Save-ScreenShot (Join-Path $outDir 'screen-initial.png')
 Save-WindowShot $hwnd (Join-Path $outDir 'window-initial.png')
@@ -390,6 +415,9 @@ Save-WindowShot $hwnd (Join-Path $outDir 'window-initial.png')
 Focus-Window $hwnd
 Start-Sleep -Milliseconds 600
 Save-WindowShot $hwnd (Join-Path $outDir 'window-focused.png')
+Save-ScreenShot (Join-Path $outDir 'screen-main.png')
+Save-WindowShot $hwnd (Join-Path $outDir 'window-main.png')
+Save-Upscaled (Join-Path $outDir 'window-focused.png') (Join-Path $outDir 'cpuz-arm64-main.png') 3
 
 foreach ($c in @(Get-ChildWindows $hwnd)) {
     Say "child: class='$($c.Class)' text='$($c.Text)' rect=$($c.Rect) hwnd=$($c.Hwnd)"
@@ -451,30 +479,23 @@ if (-not $clicked) {
     }
 }
 
-# 7. Wait for benchmark scores; sample screenshots and UIA names
+# 7. Wait for benchmark to complete; sample screenshots and UIA names.
+# CPU-Z 1.06 exposes score fields as owner-drawn text, so wait a fixed 45s
+# (the benchmark took ~10-20s previously) and capture progress shots.
 $t0 = Get-Date
-$found = $false
-for ($i = 1; $i -le 55; $i++) {
+$waitS = 45
+for ($i = 1; $i -le 23; $i++) {
     Start-Sleep -Seconds 2
     $elapsed = [int]((Get-Date) - $t0).TotalSeconds
-    $names = @(Get-UiaNames $hwnd)
-    $newNums = @($names | Where-Object { $_ -match '^\d{3,6}(\.\d+)?$' -and ($baseNums -notcontains $_) } | Select-Object -Unique)
-    $shortNames = @($names | Where-Object { $_ -and $_.Length -le 60 })
     if (($i % 5) -eq 0) {
         Save-WindowShot $hwnd (Join-Path $outDir ("window-progress-{0:D3}s.png" -f $elapsed))
+        $names = @(Get-UiaNames $hwnd)
+        $shortNames = @($names | Where-Object { $_ -and $_.Length -le 60 })
         Say "t=${elapsed}s names: $($shortNames -join ' | ')"
     }
-    if ($newNums.Count -ge 2) {
-        Say "score-like numbers detected at t=${elapsed}s: $($newNums -join ', ')"
-        $found = $true
-        Start-Sleep -Seconds 2
-        break
-    }
-    if ($elapsed -ge 100) {
-        Say "timeout waiting for score numbers at t=${elapsed}s"
-        break
-    }
+    if ($elapsed -ge $waitS) { break }
 }
+Say "benchmark wait finished at t=$([int]((Get-Date) - $t0).TotalSeconds)s"
 
 # 8. Final evidence
 Start-Sleep -Milliseconds 800
@@ -485,7 +506,6 @@ Save-Upscaled (Join-Path $outDir 'window-final.png') (Join-Path $outDir 'cpuz-ar
 $els3 = @(Dump-Uia $hwnd (Join-Path $outDir 'uia-3-final.txt'))
 $finalNames = @(Get-UiaNames $hwnd)
 Set-Content -Path (Join-Path $outDir 'uia-final-names.txt') -Value $finalNames -Encoding UTF8
-Say "score numbers detected=$found"
 Say "final UIA names: $($finalNames -join ' | ')"
 foreach ($w in @(Get-TopWindows)) { Say "top-end: [$($w.Proc) pid=$($w.Pid) class='$($w.Class)'] '$($w.Title)' hwnd=$($w.Hwnd)" }
 
