@@ -30,6 +30,7 @@ public class W {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
@@ -37,8 +38,9 @@ public class W {
   [DllImport("user32.dll")] public static extern bool SwitchToThisWindow(IntPtr h, bool altTab);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool fAttach);
-  [DllImport("user32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SetActiveWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
@@ -51,18 +53,35 @@ public class W {
 "@
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 
+function Describe-Window([IntPtr]$h) {
+    if ($h -eq [IntPtr]::Zero) { return 'null' }
+    $p = [uint32]0
+    [void][W]::GetWindowThreadProcessId($h, [ref]$p)
+    $sb = New-Object System.Text.StringBuilder 256
+    [void][W]::GetWindowText($h, $sb, 256)
+    $cn = New-Object System.Text.StringBuilder 256
+    [void][W]::GetClassName($h, $cn, 256)
+    $pn = ''
+    try { $pn = (Get-Process -Id $p -ErrorAction SilentlyContinue | Select-Object -First 1).ProcessName } catch { }
+    return "hwnd=$h pid=$p proc=$pn class='$($cn.ToString())' title='$($sb.ToString())'"
+}
+
 function PressKey([byte]$vk) {
     $scan = [byte]([W]::MapVirtualKey([uint32]$vk, 0))
-    [W]::keybd_event($vk, $scan, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 100
-    [W]::keybd_event($vk, $scan, 2, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 100
-    $down = 1 + ([long]$scan * 65536)
-    $up = $down + 3221225472
-    if ($script:hwnd -ne [IntPtr]::Zero) {
+    $fg = [W]::GetForegroundWindow()
+    if ($fg -eq $script:hwnd) {
+        [W]::keybd_event($vk, $scan, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 120
+        [W]::keybd_event($vk, $scan, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 120
+        Say "key 0x$($vk.ToString('X2')) sent via keybd_event"
+    } else {
+        $down = 1 + ([long]$scan * 65536)
+        $up = $down + 3221225472
         [void][W]::PostMessage($script:hwnd, 0x0100, [IntPtr][long]$vk, [IntPtr]$down)
         Start-Sleep -Milliseconds 80
         [void][W]::PostMessage($script:hwnd, 0x0101, [IntPtr][long]$vk, [IntPtr]$up)
+        Say "key 0x$($vk.ToString('X2')) sent via PostMessage; foreground=$(Describe-Window $fg)"
     }
 }
 
@@ -147,10 +166,18 @@ function Get-TopWindows {
 
 function Close-Oobe {
     # 关闭 Windows 首次登录的 OOBE 隐私设置等置顶窗口，否则它们会挡住游戏窗口并抢走键盘焦点
+    # 先直接结束 OOBE 相关进程（窗口可能不在普通窗口枚举中）
+    foreach ($pn in @('CloudExperienceHost', 'CloudExperienceHostBroker', 'CloudExperienceHostUser', 'UserOOBEBroker', 'WWAHost', 'SystemSettings', 'SystemPropertiesPerformance')) {
+        foreach ($p in @(Get-Process -Name $pn -ErrorAction SilentlyContinue)) {
+            Say "killing OOBE process $pn pid=$($p.Id)"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Start-Sleep -Milliseconds 600
     $wins = @(Get-TopWindows)
     foreach ($w in $wins) {
-        $byTitle = $w.Title -match 'privacy settings|Choose privacy|finish setting up|隐私设置|完成设备设置'
-        $byProc = $w.Proc -match 'UserOOBEBroker|CloudExperienceHost'
+        $byTitle = $w.Title -match 'privacy settings|Choose privacy|finish setting up|隐私设置|完成设备设置|System Properties|Microsoft account'
+        $byProc = $w.Proc -match 'UserOOBEBroker|CloudExperienceHost|SystemSettings|SystemPropertiesPerformance'
         if ($byTitle -or $byProc) {
             Say "closing blocking window: [$($w.Proc) pid=$($w.Pid) hwnd=$($w.Hwnd)] '$($w.Title)'"
             [void][W]::PostMessage($w.Hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -159,7 +186,7 @@ function Close-Oobe {
             if ($still) {
                 Start-Sleep -Seconds 1
                 $still = Get-Process -Id $w.Pid -ErrorAction SilentlyContinue
-                if ($still) {
+                if ($still -and $w.Proc -notmatch 'explorer') {
                     Say "killing blocking process $($w.Proc) pid=$($w.Pid)"
                     Stop-Process -Id $w.Pid -Force -ErrorAction SilentlyContinue
                 }
@@ -172,40 +199,54 @@ function Close-Oobe {
 function Focus-GameWindow() {
     Close-Oobe
     $fg0 = [W]::GetForegroundWindow()
+    Say "fg before: $(Describe-Window $fg0)"
+    # 置顶游戏窗口，确保盖住任何残留的 OOBE 窗口
     [void][W]::ShowWindow($script:hwnd, 9)
-    [void][W]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 0, 0, 0x0043) # SWP_NOSIZE|SWP_NOMOVE|SWP_SHOWWINDOW
+    [void][W]::SetWindowPos($script:hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0043) # HWND_TOPMOST|SWP_NOSIZE|SWP_NOMOVE|SWP_SHOWWINDOW
+    # 模拟 Alt 键，解除 Windows 的前台锁定
+    [W]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [W]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 100
     [void][W]::SetForegroundWindow($script:hwnd)
     [void][W]::BringWindowToTop($script:hwnd)
     [void][W]::SwitchToThisWindow($script:hwnd, $true)
     Start-Sleep -Milliseconds 300
-    # 用前台线程输入队列附加，绕过 Windows 的前台窗口锁定
+    # 用 AttachThreadInput 把当前线程附加到前台窗口线程与游戏 UI 线程的输入队列，绕过前台窗口锁定
     try {
         $fg = [W]::GetForegroundWindow()
         if ($fg -ne $script:hwnd) {
             $fgPid = [uint32]0
             $fgThread = [W]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+            $gamePid = [uint32]0
+            $gameThread = [W]::GetWindowThreadProcessId($script:hwnd, [ref]$gamePid)
             $curThread = [W]::GetCurrentThreadId()
             [void][W]::AttachThreadInput($curThread, $fgThread, $true)
+            if ($gameThread -ne 0 -and $gameThread -ne $fgThread) { [void][W]::AttachThreadInput($curThread, $gameThread, $true) }
             [void][W]::SetForegroundWindow($script:hwnd)
             [void][W]::BringWindowToTop($script:hwnd)
+            [void][W]::SetActiveWindow($script:hwnd)
             [void][W]::SetFocus($script:hwnd)
             [void][W]::AttachThreadInput($curThread, $fgThread, $false)
+            if ($gameThread -ne 0 -and $gameThread -ne $fgThread) { [void][W]::AttachThreadInput($curThread, $gameThread, $false) }
         }
     } catch { Say "attach foreground fail: $($_.Exception.Message)" }
-    Start-Sleep -Milliseconds 500
-    $fgNow = [W]::GetForegroundWindow()
-    Say "focus: foreground before=$fg0 after=$fgNow game=$($script:hwnd) isGame=$($fgNow -eq $script:hwnd)"
+    Start-Sleep -Milliseconds 400
+    # 点击游戏窗口标题栏中间激活（避开右上角最小化/最大化/关闭按钮）
     try {
         $r = New-Object W+RECT
         [void][W]::GetWindowRect($script:hwnd, [ref]$r)
-        $x = [int]($r.Left + ($r.Right - $r.Left) * 0.92)
-        $y = [int]($r.Top + ($r.Bottom - $r.Top) * 0.08)
+        $x = [int](($r.Left + $r.Right) / 2)
+        $y = [int]($r.Top + 12)
         [void][W]::SetCursorPos($x, $y)
+        Start-Sleep -Milliseconds 80
         [W]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 60
         [W]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 400
+        Start-Sleep -Milliseconds 500
     } catch { Say "focus click fail: $($_.Exception.Message)" }
+    $fgNow = [W]::GetForegroundWindow()
+    Say "focus: foreground before=$(Describe-Window $fg0) after=$(Describe-Window $fgNow) game=$($script:hwnd) isGame=$($fgNow -eq $script:hwnd)"
 }
 
 Say "Mode: $Mode / MC $mcVersion / Mesa $MesaVersion (rev3: OOBE cleanup + focus fix)"
@@ -339,6 +380,8 @@ if ($json.assetIndex) {
 Close-Oobe
 $topWins = @(Get-TopWindows)
 Say "Visible top-level windows after OOBE cleanup: $(($topWins | ForEach-Object { "[$($_.Proc) pid=$($_.Pid)] '$($_.Title)'" }) -join ' | ')"
+$mainWins = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "[$($_.ProcessName) pid=$($_.Id) hwnd=$($_.MainWindowHandle)] '$($_.MainWindowTitle)'" })
+Say "Processes with main window: $($mainWins -join ' | ')"
 $reg = 'HKCU:\Software\PCLDebug'
 New-Item -Path $reg -Force | Out-Null
 New-ItemProperty -Path $reg -Name 'SystemEulaVersion' -Value 2 -PropertyType DWord -Force | Out-Null
