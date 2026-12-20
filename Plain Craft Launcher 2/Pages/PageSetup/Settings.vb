@@ -106,6 +106,7 @@ Public Class Settings
         New Setting("LaunchAdvanceDisableLUA", False),
         New Setting("LaunchAdvanceGraphicCard", True, Source:=Sources.Registry),
         New Setting("LaunchAdvanceGC", 4),
+        New Setting("LaunchAdvanceJavaDownload", 0),
         New Setting("LaunchRamType", 0, OnChanged:=AddressOf PageSetupLaunch.UpdateRamType),
         New Setting("LaunchRamCustom", 15),
         New Setting("LinkLastAutoJoinInviteCode", "", Source:=Sources.Registry),

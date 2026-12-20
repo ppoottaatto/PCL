@@ -477,6 +477,19 @@ PreFin:
         MyMsgBox("本设置仅会对之后新安装的版本生效。" & vbCrLf & "如果要修改已安装的版本的隔离方式，请在它的版本独立设置中调整。")
     End Sub
 
+    'Java 下载源提示
+    Private Sub ComboAdvanceJavaDownload_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboAdvanceJavaDownload.SelectionChanged
+        If AniControlEnabled <> 0 Then Return
+        Select Case ComboAdvanceJavaDownload.SelectedIndex
+            Case 1
+                MyMsgBox("Zulu JDK 未提供 Windows ARM64 的 Java 8 和 Java 11 构建。" & vbCrLf &
+                         "在 ARM64 设备上自动下载这些版本时，将改为下载 Microsoft OpenJDK。", "提示")
+            Case 2
+                MyMsgBox("GraalVM 未提供任何 Windows ARM64 构建。" & vbCrLf &
+                         "在 ARM64 设备上自动下载 Java 时，将改为下载 Microsoft OpenJDK。", "提示")
+        End Select
+    End Sub
+
 #End Region
 
 #Region "高级设置"

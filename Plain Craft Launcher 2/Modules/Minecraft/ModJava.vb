@@ -381,25 +381,49 @@ Public Module ModJava
                         If Result IsNot Nothing Then p?.Skip() : Return Result
                         If Not TryFixOrHint Then Return Nothing
 
-                        ' ARM64：优先自动下载 Microsoft OpenJDK 的 Windows ARM64 版本
-                        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso
-                           Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) Then
-                            ' 在 Microsoft OpenJDK 提供的 ARM64 主版本中，选择满足版本范围的最低版本
-                            Dim ArmJavaMajor As Integer = 0
-                            For Each CandidateMajor In {11, 17, 21, 25}
-                                If Range.Contains(New Version(CandidateMajor, 0)) Then
-                                    ArmJavaMajor = CandidateMajor
-                                    Exit For
-                                End If
-                            Next
-                            If ArmJavaMajor > 0 Then
-                                Try
-                                    Logger.Warn($"电脑中没有合适的 Java，尝试自动下载 ARM64 版 Java {ArmJavaMajor}")
-                                    DownloadArm64Java(ArmJavaMajor, c, p?.SplitTo(0.9))
+                        ' 自动下载所选发行版的 Java（x64 与 ARM64 通用）
+                        ' ARM64 上低于 1.13 的版本没有原版 ARM64 Natives，保持原有行为，交给 Mojang 的 x64 Java 列表
+                        Dim IsArm64 As Boolean =
+                            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
+                        Dim AllowVendorDownload As Boolean = Not (IsArm64 AndAlso Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0))
+                        If AllowVendorDownload Then
+                            Dim DownloadVendor As Integer = Settings.Get(Of Integer)("LaunchAdvanceJavaDownload")
+                            If IsArm64 AndAlso DownloadVendor = 2 Then
+                                Logger.Warn("GraalVM 未提供 Windows ARM64 构建，自动下载 ARM64 版 Java 时改用 Microsoft OpenJDK")
+                                DownloadVendor = 0
+                            End If
+                            Dim TryFallback As Boolean = False
+                            Try
+                                Dim VendorMajor As Integer = GetVendorJavaMajor(DownloadVendor, Range, IsArm64)
+                                If VendorMajor > 0 Then
+                                    Logger.Warn($"电脑中没有合适的 Java，尝试自动下载 {GetJavaVendorName(DownloadVendor)} Java {VendorMajor}（{If(IsArm64, "ARM64", "x64")}）")
+                                    DownloadVendorJava(DownloadVendor, VendorMajor, IsArm64, c, p?.SplitTo(0.9))
                                     Result = SelectJavaFromJavaList()
-                                    If Result IsNot Nothing Then p?.Finish() : Return Result
+                                    If Result IsNot Nothing Then
+                                        p?.Finish() : Return Result
+                                    End If
+                                Else
+                                    TryFallback = True
+                                End If
+                            Catch ex As Exception
+                                ex.ThrowIfCanceled()
+                                Logger.Warn(ex, $"自动下载 {GetJavaVendorName(DownloadVendor)} Java 失败")
+                            End Try
+                            ' 所选发行版在该架构上没有合适的版本（例如 Zulu 没有 Windows ARM64 的 Java 8/11）时，回退到 Microsoft OpenJDK
+                            If DownloadVendor <> 0 AndAlso TryFallback Then
+                                Try
+                                    Dim FallbackMajor As Integer = GetVendorJavaMajor(0, Range, IsArm64)
+                                    If FallbackMajor > 0 Then
+                                        Logger.Warn($"所选 Java 下载源没有合适的版本，回退到 Microsoft OpenJDK Java {FallbackMajor}")
+                                        DownloadVendorJava(0, FallbackMajor, IsArm64, c, p?.SplitTo(0.9))
+                                        Result = SelectJavaFromJavaList()
+                                        If Result IsNot Nothing Then
+                                            p?.Finish() : Return Result
+                                        End If
+                                    End If
                                 Catch ex As Exception
-                                    Logger.Warn(ex, "自动下载 ARM64 版本 Java 失败")
+                                    ex.ThrowIfCanceled()
+                                    Logger.Warn(ex, "自动下载 Microsoft OpenJDK 失败")
                                 End Try
                             End If
                         End If
@@ -615,22 +639,104 @@ NoForcedJava:
 
 
     ''' <summary>
-    ''' ARM64：下载并安装 Microsoft OpenJDK 的 Windows ARM64 版本。
+    ''' 获取指定 Java 下载源的显示名称。
     ''' </summary>
-    Private Function DownloadArm64Java(Major As Integer, c As CancellationToken, p As ProgressProvider) As Java
-        Dim Url = $"https://aka.ms/download-jdk/microsoft-jdk-{Major}-windows-aarch64.zip"
-        Dim BaseDir = $"{Paths.AppData}.minecraft\runtime\microsoft-jdk-{Major}-arm64\"
-        Dim ZipPath = PathTemp & $"microsoft-jdk-{Major}-arm64.zip"
-        Logger.Info($"开始下载 ARM64 Java {Major}：{Url}")
+    Private Function GetJavaVendorName(Vendor As Integer) As String
+        Select Case Vendor
+            Case 1
+                Return "Zulu JDK"
+            Case 2
+                Return "GraalVM JDK"
+            Case Else
+                Return "Microsoft OpenJDK"
+        End Select
+    End Function
+
+    ''' <summary>
+    ''' 获取指定 Java 下载源在对应架构上、满足版本范围的最低主版本；没有则为 0。
+    ''' </summary>
+    Private Function GetVendorJavaMajor(Vendor As Integer, Range As ValueRange(Of Version), IsArm64 As Boolean) As Integer
+        Dim Candidates As Integer()
+        Select Case Vendor
+            Case 1 ' Zulu JDK：x64 提供 8/11/17/21/25，ARM64 仅提供 17/21/25
+                If IsArm64 Then
+                    Candidates = {17, 21, 25}
+                Else
+                    Candidates = {8, 11, 17, 21, 25}
+                End If
+            Case 2 ' GraalVM JDK：仅提供 x64 构建
+                If IsArm64 Then Return 0
+                Candidates = {17, 21, 25}
+            Case Else ' Microsoft OpenJDK：仅提供 11+
+                Candidates = {11, 17, 21, 25}
+        End Select
+        For Each Major In Candidates
+            If Range.Contains(New Version(Major, 0)) Then Return Major
+        Next
+        Return 0
+    End Function
+
+    ''' <summary>
+    ''' 查询指定 Java 下载源、主版本与架构的下载地址。
+    ''' </summary>
+    Private Function GetJavaDownloadUrl(Vendor As Integer, Major As Integer, IsArm64 As Boolean) As String
+        Dim Arch = If(IsArm64, "aarch64", "x64")
+        Select Case Vendor
+            Case 1 ' Zulu JDK：通过 Azul 元数据 API 查询最新正式版
+                Dim ApiUrl = $"https://api.azul.com/metadata/v1/zulu/packages/?java_version={Major}&os=windows&arch={Arch}&archive_type=zip&java_package_type=jdk&release_status=ga&latest=true&page_size=20"
+                Dim Packages = NetRequestByLoader(ApiUrl, IsJson:=True, SimulateBrowserHeaders:=True).DeserializeJson(Of JArray)()
+                For Each Package As JObject In Packages
+                    Dim PackageName = Package("name")?.ToString
+                    If String.IsNullOrEmpty(PackageName) Then Continue For
+                    Dim LowerName = PackageName.ToLowerInvariant()
+                    If Not LowerName.Contains("-ca-jdk") OrElse LowerName.Contains("-crac-") OrElse LowerName.Contains("-fx-") Then Continue For
+                    If Not LowerName.EndsWith($"-win_{Arch}.zip") Then Continue For
+                    Dim PackageUrl = Package("download_url")?.ToString
+                    If Not String.IsNullOrEmpty(PackageUrl) Then Return PackageUrl
+                Next
+                Throw New Exception($"未找到适用于 Windows {Arch} 的 Zulu JDK {Major} 下载地址")
+            Case 2 ' GraalVM Community：通过 GitHub 发布页查询最新正式版
+                If IsArm64 Then Throw New NotSupportedException("GraalVM 未提供 Windows ARM64 构建")
+                Dim ReleasesJson = NetRequestByLoader("https://api.github.com/repos/graalvm/graalvm-ce-builds/releases?per_page=100", IsJson:=True, SimulateBrowserHeaders:=True)
+                Dim Releases = ReleasesJson.DeserializeJson(Of JArray)()
+                Dim AssetPrefix = $"graalvm-community-jdk-{Major}"
+                For Each Release As JObject In Releases
+                    Dim Assets = TryCast(Release("assets"), JArray)
+                    If Assets Is Nothing Then Continue For
+                    For Each Asset As JObject In Assets
+                        Dim AssetName = Asset("name")?.ToString
+                        If String.IsNullOrEmpty(AssetName) Then Continue For
+                        If Not AssetName.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase) Then Continue For
+                        If Not AssetName.EndsWith("_windows-x64_bin.zip", StringComparison.OrdinalIgnoreCase) Then Continue For
+                        Dim AssetUrl = Asset("browser_download_url")?.ToString
+                        If Not String.IsNullOrEmpty(AssetUrl) Then Return AssetUrl
+                    Next
+                Next
+                Throw New Exception($"未找到适用于 Windows x64 的 GraalVM JDK {Major} 下载地址")
+            Case Else ' Microsoft OpenJDK
+                Return $"https://aka.ms/download-jdk/microsoft-jdk-{Major}-windows-{Arch}.zip"
+        End Select
+    End Function
+
+    ''' <summary>
+    ''' 下载并安装指定下载源的 Java（Windows x64 或 ARM64 的 zip 发行包）。
+    ''' </summary>
+    Private Function DownloadVendorJava(Vendor As Integer, Major As Integer, IsArm64 As Boolean, c As CancellationToken, p As ProgressProvider) As Java
+        Dim Url = GetJavaDownloadUrl(Vendor, Major, IsArm64)
+        Dim ArchTag = If(IsArm64, "arm64", "x64")
+        Dim FolderName = $"{If(Vendor = 1, "zulu", If(Vendor = 2, "graalvm", "microsoft"))}-jdk-{Major}-{ArchTag}"
+        Dim BaseDir = $"{Paths.AppData}.minecraft\runtime\{FolderName}\"
+        Dim ZipPath = PathTemp & $"{FolderName}.zip"
+        Logger.Info($"开始下载 {GetJavaVendorName(Vendor)} Java {Major}（{If(IsArm64, "ARM64", "x64")}）：{Url}")
 
         Try
             If DirectoryUtils.Exists(BaseDir) Then DirectoryUtils.Delete(BaseDir)
             DirectoryUtils.Create(BaseDir)
-            NetDownloadByLoader(Url, ZipPath, p:=p?.SplitTo(0.7))
+            NetDownloadByLoader(Url, ZipPath, SimulateBrowserHeaders:=True, p:=p?.SplitTo(0.7))
             c.ThrowIfCancellationRequested()
             p?.Set(0.75)
 
-            Logger.Info($"下载完成，正在解压 ARM64 Java 到 {BaseDir}")
+            Logger.Info($"下载完成，正在解压 Java 到 {BaseDir}")
             System.IO.Compression.ZipFile.ExtractToDirectory(ZipPath, BaseDir)
             p?.Set(0.9)
 
@@ -638,11 +744,11 @@ NoForcedJava:
             If JavaExe Is Nothing Then Throw New Exception($"解压后未找到 java.exe（{BaseDir}）")
             Dim JavaBin = Path.GetDirectoryName(JavaExe) & "\"
             Dim Result As New Java(JavaBin)
-            If Not Result.CheckAsync(c).Run() Then Throw New Exception($"下载的 ARM64 Java 无法运行：{JavaBin}")
+            If Not Result.CheckAsync(c).Run() Then Throw New Exception($"下载的 Java 无法运行：{JavaBin}")
 
             If Not Configs.JavaList.Get().Contains(Result) Then Configs.JavaList.Edit(Sub(ByRef List) List.Add(Result))
             p?.Set(0.95)
-            Logger.Info($"ARM64 Java 安装完成：{Result}")
+            Logger.Info($"Java 安装完成：{Result}")
             Return Result
         Finally
             If FileUtils.Exists(ZipPath) Then FileUtils.Delete(ZipPath)
