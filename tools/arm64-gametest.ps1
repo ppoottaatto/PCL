@@ -31,9 +31,14 @@ public class W {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SwitchToThisWindow(IntPtr h, bool altTab);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
@@ -116,12 +121,80 @@ function Find-JavaWindow([int]$targetPid) {
     return $null
 }
 
+function Get-TopWindows {
+    $script:winRows = New-Object System.Collections.ArrayList
+    $cb = [W+EnumWindowsProc]{
+        param($h, $l)
+        if ([W]::IsWindowVisible($h)) {
+            $p = [uint32]0
+            [void][W]::GetWindowThreadProcessId($h, [ref]$p)
+            $sb = New-Object System.Text.StringBuilder 512
+            [void][W]::GetWindowText($h, $sb, 512)
+            $t = $sb.ToString()
+            if ($t) { [void]$script:winRows.Add(@($h, [int]$p, $t)) }
+        }
+        return $true
+    }
+    [void][W]::EnumWindows($cb, [IntPtr]::Zero)
+    $out = @()
+    foreach ($row in $script:winRows) {
+        $pn = ''
+        try { $pn = (Get-Process -Id $row[1] -ErrorAction SilentlyContinue | Select-Object -First 1).ProcessName } catch { }
+        $out += [pscustomobject]@{ Hwnd = $row[0]; Pid = $row[1]; Title = $row[2]; Proc = $pn }
+    }
+    return $out
+}
+
+function Close-Oobe {
+    # 关闭 Windows 首次登录的 OOBE 隐私设置等置顶窗口，否则它们会挡住游戏窗口并抢走键盘焦点
+    $wins = @(Get-TopWindows)
+    foreach ($w in $wins) {
+        $byTitle = $w.Title -match 'privacy settings|Choose privacy|finish setting up|隐私设置|完成设备设置'
+        $byProc = $w.Proc -match 'UserOOBEBroker|CloudExperienceHost'
+        if ($byTitle -or $byProc) {
+            Say "closing blocking window: [$($w.Proc) pid=$($w.Pid) hwnd=$($w.Hwnd)] '$($w.Title)'"
+            [void][W]::PostMessage($w.Hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            Start-Sleep -Milliseconds 800
+            $still = Get-Process -Id $w.Pid -ErrorAction SilentlyContinue
+            if ($still) {
+                Start-Sleep -Seconds 1
+                $still = Get-Process -Id $w.Pid -ErrorAction SilentlyContinue
+                if ($still) {
+                    Say "killing blocking process $($w.Proc) pid=$($w.Pid)"
+                    Stop-Process -Id $w.Pid -Force -ErrorAction SilentlyContinue
+                }
+            }
+            Start-Sleep -Milliseconds 800
+        }
+    }
+}
+
 function Focus-GameWindow() {
+    Close-Oobe
+    $fg0 = [W]::GetForegroundWindow()
     [void][W]::ShowWindow($script:hwnd, 9)
+    [void][W]::SetWindowPos($script:hwnd, [IntPtr]::Zero, 0, 0, 0, 0, 0x0043) # SWP_NOSIZE|SWP_NOMOVE|SWP_SHOWWINDOW
     [void][W]::SetForegroundWindow($script:hwnd)
     [void][W]::BringWindowToTop($script:hwnd)
     [void][W]::SwitchToThisWindow($script:hwnd, $true)
-    Start-Sleep -Milliseconds 600
+    Start-Sleep -Milliseconds 300
+    # 用前台线程输入队列附加，绕过 Windows 的前台窗口锁定
+    try {
+        $fg = [W]::GetForegroundWindow()
+        if ($fg -ne $script:hwnd) {
+            $fgPid = [uint32]0
+            $fgThread = [W]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+            $curThread = [W]::GetCurrentThreadId()
+            [void][W]::AttachThreadInput($curThread, $fgThread, $true)
+            [void][W]::SetForegroundWindow($script:hwnd)
+            [void][W]::BringWindowToTop($script:hwnd)
+            [void][W]::SetFocus($script:hwnd)
+            [void][W]::AttachThreadInput($curThread, $fgThread, $false)
+        }
+    } catch { Say "attach foreground fail: $($_.Exception.Message)" }
+    Start-Sleep -Milliseconds 500
+    $fgNow = [W]::GetForegroundWindow()
+    Say "focus: foreground before=$fg0 after=$fgNow game=$($script:hwnd) isGame=$($fgNow -eq $script:hwnd)"
     try {
         $r = New-Object W+RECT
         [void][W]::GetWindowRect($script:hwnd, [ref]$r)
@@ -176,10 +249,18 @@ Say "Mesa extracted: $mesaFiles"
 if ($Mode -eq 'lavapipe') {
     $icd = Join-Path $mesaExtract 'lvp_icd.aarch64.json'
     if (Test-Path $icd) {
+        # 将 ICD 的 library_path 改写为绝对路径，并在注册表登记，兼容 Windows 自带的 Vulkan Loader
+        $icdObj = Get-Content $icd -Raw | ConvertFrom-Json
+        $icdObj.ICD.library_path = (Join-Path $mesaExtract 'vulkan_lvp.dll')
+        $icdObj | ConvertTo-Json -Depth 5 | Set-Content -Path $icd -Encoding Ascii
         $env:VK_DRIVER_FILES = $icd
         $env:VK_ICD_FILENAMES = $icd
-        $env:VK_LOADER_DEBUG = 'error,warn'
+        $env:VK_LOADER_DEBUG = 'error,warn,driver'
         Say "VK_DRIVER_FILES=$icd"
+        $drvKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+        New-Item -Path $drvKey -Force | Out-Null
+        New-ItemProperty -Path $drvKey -Name $icd -Value 0 -PropertyType DWord -Force | Out-Null
+        Say "Registered ICD in $drvKey : $((Get-ItemProperty -Path $drvKey).PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name }) -join '; '"
     } else {
         Say 'ERROR: lvp_icd.aarch64.json missing'
     }
@@ -255,6 +336,9 @@ if ($json.assetIndex) {
 }
 
 # ---------- 5. settings / start PCL ----------
+Close-Oobe
+$topWins = @(Get-TopWindows)
+Say "Visible top-level windows after OOBE cleanup: $(($topWins | ForEach-Object { "[$($_.Proc) pid=$($_.Pid)] '$($_.Title)'" }) -join ' | ')"
 $reg = 'HKCU:\Software\PCLDebug'
 New-Item -Path $reg -Force | Out-Null
 New-ItemProperty -Path $reg -Name 'SystemEulaVersion' -Value 2 -PropertyType DWord -Force | Out-Null
