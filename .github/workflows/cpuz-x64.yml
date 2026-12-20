@@ -1,0 +1,26 @@
+name: CPU-Z x64 benchmark
+
+on:
+  push:
+    branches: [cpuz-x64]
+    paths:
+      - 'tools/cpuz-x64.ps1'
+      - '.github/workflows/cpuz-x64.yml'
+  workflow_dispatch:
+
+jobs:
+  cpuz:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run CPU-Z x64 benchmark
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpuz-x64.ps1 -Root C:\CPUTest
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cpuz-x64-evidence
+          path: C:\CPUTest\out\**
+          if-no-files-found: warn
