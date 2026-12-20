@@ -208,7 +208,7 @@ function Focus-GameWindow() {
     } catch { Say "focus click fail: $($_.Exception.Message)" }
 }
 
-Say "Mode: $Mode / MC $mcVersion / Mesa $MesaVersion"
+Say "Mode: $Mode / MC $mcVersion / Mesa $MesaVersion (rev3: OOBE cleanup + focus fix)"
 Say "OS: $([System.Environment]::OSVersion.VersionString) / $env:PROCESSOR_ARCHITECTURE / session=$env:SESSIONNAME / interactive=$([Environment]::UserInteractive)"
 try {
     $vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion), status $($_.Status))" }
