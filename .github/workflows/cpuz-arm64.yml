@@ -1,0 +1,26 @@
+name: CPU-Z ARM64 benchmark
+
+on:
+  push:
+    branches: [cpuz-arm64]
+    paths:
+      - 'tools/cpuz-arm64.ps1'
+      - '.github/workflows/cpuz-arm64.yml'
+  workflow_dispatch:
+
+jobs:
+  cpuz:
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run CPU-Z ARM64 benchmark
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpuz-arm64.ps1 -Root C:\CPUTest
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cpuz-arm64-evidence
+          path: C:\CPUTest\out\**
+          if-no-files-found: warn
