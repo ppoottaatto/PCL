@@ -402,39 +402,54 @@ function Minimize-RunnerConsole {
     Start-Sleep -Milliseconds 500
 }
 
+function Find-CpuzWindow([int]$procId, [int]$timeoutSec) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    $n = 0
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $n++
+        foreach ($w in @(Get-TopWindows)) {
+            if ($w.Pid -ne $procId) { continue }
+            $rr = New-Object W+RECT
+            [void][W]::GetWindowRect($w.Hwnd, [ref]$rr)
+            $rw = $rr.Right - $rr.Left; $rh = $rr.Bottom - $rr.Top
+            if (($n % 10) -eq 0) { Say "waiting cpuz window: hwnd=$($w.Hwnd) class='$($w.Class)' title='$($w.Title)' rect=${rw}x${rh}" }
+            if ($w.Title -match 'CPU-Z' -and $rw -gt 100 -and $rh -gt 100) { return $w.Hwnd }
+        }
+    }
+    return [IntPtr]::Zero
+}
+
 # 2. Clean desktop overlays (Windows OOBE privacy screen, Server Manager, etc.)
 Close-BlockingWindows
-Minimize-RunnerConsole
 
 # 3. Launch CPU-Z x64
-$p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru
-Say "started cpuz pid=$($p.Id)"
-$hwnd = [IntPtr]::Zero
 # CPU-Z 3.x creates a hidden 0x0 owner window before the real main window, so
 # Process.MainWindowHandle may point at the hidden one. Pick a visible titled
 # window with a real rectangle belonging to the CPU-Z process instead.
-for ($i = 0; $i -lt 40; $i++) {
-    Start-Sleep -Milliseconds 500
-    if ($p.HasExited) { Say "ERROR: cpuz exited code=$($p.ExitCode)"; break }
-    foreach ($w in @(Get-TopWindows)) {
-        if ($w.Pid -ne $p.Id) { continue }
-        if ($w.Title -notmatch 'CPU-Z') { continue }
-        $rr = New-Object W+RECT
-        [void][W]::GetWindowRect($w.Hwnd, [ref]$rr)
-        $rw = $rr.Right - $rr.Left; $rh = $rr.Bottom - $rr.Top
-        Say "candidate cpuz window: hwnd=$($w.Hwnd) class='$($w.Class)' title='$($w.Title)' rect=${rw}x${rh}"
-        if ($rw -gt 100 -and $rh -gt 100) { $hwnd = $w.Hwnd; break }
+$hwnd = [IntPtr]::Zero
+$p = $null
+for ($attempt = 1; $attempt -le 2 -and $hwnd -eq [IntPtr]::Zero; $attempt++) {
+    if ($attempt -gt 1) {
+        Say "retrying CPU-Z launch (attempt $attempt)"
+        try { if ($null -ne $p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
+        Start-Sleep -Seconds 1
     }
-    if ($hwnd -ne [IntPtr]::Zero) { break }
+    $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru
+    Say "started cpuz pid=$($p.Id) attempt=$attempt"
+    $hwnd = Find-CpuzWindow $p.Id 50
+    if ($p.HasExited) { Say "ERROR: cpuz exited code=$($p.ExitCode)"; $hwnd = [IntPtr]::Zero; break }
 }
 if ($hwnd -eq [IntPtr]::Zero) {
     Say 'ERROR: no main window found'
     Save-ScreenShot (Join-Path $outDir 'screen-no-window.png')
     foreach ($w in @(Get-TopWindows)) { Say "top: [$($w.Proc) pid=$($w.Pid) class='$($w.Class)'] '$($w.Title)' hwnd=$($w.Hwnd)" }
+    try { if ($null -ne $p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { }
     exit 1
 }
 Say "main window: $(Describe-Window $hwnd)"
 Start-Sleep -Seconds 3
+Minimize-RunnerConsole
 foreach ($w in @(Get-TopWindows)) { Say "top: [$($w.Proc) pid=$($w.Pid) class='$($w.Class)'] '$($w.Title)' hwnd=$($w.Hwnd)" }
 Save-ScreenShot (Join-Path $outDir 'screen-initial.png')
 Save-WindowShot $hwnd (Join-Path $outDir 'window-initial.png')
