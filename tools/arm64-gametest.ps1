@@ -31,12 +31,13 @@ public class W {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SwitchToThisWindow(IntPtr h, bool altTab);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll", SetLastError = true)] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr vparam, uint winini);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool fAttach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
@@ -198,17 +199,31 @@ function Close-Oobe {
 
 function Focus-GameWindow() {
     Close-Oobe
+    # 关闭/结束可能抢占前台的 Shell 弹窗（SearchHost 等）
+    foreach ($pn in @('SearchHost', 'SearchApp', 'StartMenuExperienceHost', 'ShellExperienceHost', 'TextInputHost')) {
+        foreach ($p in @(Get-Process -Name $pn -ErrorAction SilentlyContinue)) {
+            Say "killing shell popup process $pn pid=$($p.Id)"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Start-Sleep -Milliseconds 800
     $fg0 = [W]::GetForegroundWindow()
     Say "fg before: $(Describe-Window $fg0)"
-    # 置顶游戏窗口，确保盖住任何残留的 OOBE 窗口
-    [void][W]::ShowWindow($script:hwnd, 9)
-    [void][W]::SetWindowPos($script:hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0043) # HWND_TOPMOST|SWP_NOSIZE|SWP_NOMOVE|SWP_SHOWWINDOW
+    # 解除前台锁定超时限制
+    [void][W]::SystemParametersInfo(0x2001, 0, [IntPtr]::Zero, 0)
+    # 置顶游戏窗口，确保盖住任何残留窗口
+    $sw1 = [W]::ShowWindow($script:hwnd, 9)
+    $sp = [W]::SetWindowPos($script:hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0043) # HWND_TOPMOST|SWP_NOSIZE|SWP_NOMOVE|SWP_SHOWWINDOW
+    $e1 = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    Say "window restore=$sw1 topmost=$sp lastErr=$e1"
     # 模拟 Alt 键，解除 Windows 的前台锁定
     [W]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 60
     [W]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 100
-    [void][W]::SetForegroundWindow($script:hwnd)
+    $sf = [W]::SetForegroundWindow($script:hwnd)
+    $e2 = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    Say "SetForegroundWindow=$sf lastErr=$e2"
     [void][W]::BringWindowToTop($script:hwnd)
     [void][W]::SwitchToThisWindow($script:hwnd, $true)
     Start-Sleep -Milliseconds 300
@@ -221,14 +236,16 @@ function Focus-GameWindow() {
             $gamePid = [uint32]0
             $gameThread = [W]::GetWindowThreadProcessId($script:hwnd, [ref]$gamePid)
             $curThread = [W]::GetCurrentThreadId()
-            [void][W]::AttachThreadInput($curThread, $fgThread, $true)
-            if ($gameThread -ne 0 -and $gameThread -ne $fgThread) { [void][W]::AttachThreadInput($curThread, $gameThread, $true) }
-            [void][W]::SetForegroundWindow($script:hwnd)
+            $a1 = [W]::AttachThreadInput($curThread, $fgThread, $true)
+            $a2 = $true
+            if ($gameThread -ne 0 -and $gameThread -ne $fgThread) { $a2 = [W]::AttachThreadInput($curThread, $gameThread, $true) }
+            $sf2 = [W]::SetForegroundWindow($script:hwnd)
             [void][W]::BringWindowToTop($script:hwnd)
             [void][W]::SetActiveWindow($script:hwnd)
             [void][W]::SetFocus($script:hwnd)
             [void][W]::AttachThreadInput($curThread, $fgThread, $false)
             if ($gameThread -ne 0 -and $gameThread -ne $fgThread) { [void][W]::AttachThreadInput($curThread, $gameThread, $false) }
+            Say "attach cur=$curThread fg=$fgThread game=$gameThread a1=$a1 a2=$a2 SetForegroundWindow=$sf2"
         }
     } catch { Say "attach foreground fail: $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 400
@@ -238,6 +255,7 @@ function Focus-GameWindow() {
         [void][W]::GetWindowRect($script:hwnd, [ref]$r)
         $x = [int](($r.Left + $r.Right) / 2)
         $y = [int]($r.Top + 12)
+        Say "clicking title bar at $x,$y (rect $($r.Left),$($r.Top),$($r.Right),$($r.Bottom))"
         [void][W]::SetCursorPos($x, $y)
         Start-Sleep -Milliseconds 80
         [W]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
@@ -246,6 +264,17 @@ function Focus-GameWindow() {
         Start-Sleep -Milliseconds 500
     } catch { Say "focus click fail: $($_.Exception.Message)" }
     $fgNow = [W]::GetForegroundWindow()
+    if ($fgNow -ne $script:hwnd -and @(Get-Process java -ErrorAction SilentlyContinue).Count -gt 0) {
+        # 兜底：最小化再恢复，Windows 通常会把恢复的窗口提到前台
+        Say "still not foreground, trying minimize + restore"
+        [void][W]::ShowWindow($script:hwnd, 6)
+        Start-Sleep -Milliseconds 600
+        [void][W]::ShowWindow($script:hwnd, 9)
+        Start-Sleep -Milliseconds 800
+        [void][W]::SetForegroundWindow($script:hwnd)
+        Start-Sleep -Milliseconds 400
+        $fgNow = [W]::GetForegroundWindow()
+    }
     Say "focus: foreground before=$(Describe-Window $fg0) after=$(Describe-Window $fgNow) game=$($script:hwnd) isGame=$($fgNow -eq $script:hwnd)"
 }
 
