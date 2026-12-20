@@ -270,8 +270,7 @@ function Format-UiaElement($el) {
             @('Invoke', [System.Windows.Automation.InvokePattern]::Pattern),
             @('SelItem', [System.Windows.Automation.SelectionItemPattern]::Pattern),
             @('Toggle', [System.Windows.Automation.TogglePattern]::Pattern),
-            @('Value', [System.Windows.Automation.ValuePattern]::Pattern),
-            @('Legacy', [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern)
+            @('Value', [System.Windows.Automation.ValuePattern]::Pattern)
         )
         foreach ($d in $defs) {
             $po = $null
@@ -393,23 +392,40 @@ try {
     }
 } catch { Say "signature check error: $($_.Exception.Message)" }
 
+function Minimize-RunnerConsole {
+    foreach ($w in @(Get-TopWindows)) {
+        if ($w.Title -match 'HostedComputeAgent|hosted-compute-agent' -or ($w.Proc -eq 'WindowsTerminal' -and $w.Title -match 'ProgramData')) {
+            Say "minimizing runner console: [$($w.Proc) pid=$($w.Pid) hwnd=$($w.Hwnd)] '$($w.Title)'"
+            [void][W]::ShowWindow($w.Hwnd, 6)
+        }
+    }
+    Start-Sleep -Milliseconds 500
+}
+
 # 2. Clean desktop overlays (Windows OOBE privacy screen, Server Manager, etc.)
 Close-BlockingWindows
+Minimize-RunnerConsole
 
 # 3. Launch CPU-Z x64
 $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru
 Say "started cpuz pid=$($p.Id)"
 $hwnd = [IntPtr]::Zero
+# CPU-Z 3.x creates a hidden 0x0 owner window before the real main window, so
+# Process.MainWindowHandle may point at the hidden one. Pick a visible titled
+# window with a real rectangle belonging to the CPU-Z process instead.
 for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 500
     if ($p.HasExited) { Say "ERROR: cpuz exited code=$($p.ExitCode)"; break }
-    $p.Refresh()
-    if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
-}
-if ($hwnd -eq [IntPtr]::Zero) {
     foreach ($w in @(Get-TopWindows)) {
-        if ($w.Pid -eq $p.Id -and $w.Title) { $hwnd = $w.Hwnd; break }
+        if ($w.Pid -ne $p.Id) { continue }
+        if ($w.Title -notmatch 'CPU-Z') { continue }
+        $rr = New-Object W+RECT
+        [void][W]::GetWindowRect($w.Hwnd, [ref]$rr)
+        $rw = $rr.Right - $rr.Left; $rh = $rr.Bottom - $rr.Top
+        Say "candidate cpuz window: hwnd=$($w.Hwnd) class='$($w.Class)' title='$($w.Title)' rect=${rw}x${rh}"
+        if ($rw -gt 100 -and $rh -gt 100) { $hwnd = $w.Hwnd; break }
     }
+    if ($hwnd -ne [IntPtr]::Zero) { break }
 }
 if ($hwnd -eq [IntPtr]::Zero) {
     Say 'ERROR: no main window found'
@@ -448,8 +464,8 @@ if ($null -ne $benchTab) {
     Say 'Bench tab not found via UIA, fallback coordinate click'
     $r = New-Object W+RECT
     [void][W]::GetWindowRect($hwnd, [ref]$r)
-    $w = $r.Right - $r.Left
-    Click-Point ([int]($r.Left + $w * 0.57)) ([int]($r.Top + 48))
+    $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+    Click-Point ([int]($r.Left + $w * 0.71)) ([int]($r.Top + $h * 0.12))
 }
 Start-Sleep -Milliseconds 1000
 Save-WindowShot $hwnd (Join-Path $outDir 'window-bench-tab.png')
@@ -475,7 +491,7 @@ if ($null -eq $benchBtn) {
     $r2 = New-Object W+RECT
     [void][W]::GetWindowRect($hwnd, [ref]$r2)
     $w2 = $r2.Right - $r2.Left; $h2 = $r2.Bottom - $r2.Top
-    Click-Point ([int]($r2.Left + $w2 * 0.19)) ([int]($r2.Top + $h2 * 0.655))
+    Click-Point ([int]($r2.Left + $w2 * 0.20)) ([int]($r2.Top + $h2 * 0.66))
     $clicked = $true
 } else {
     $baseNames = @(Get-UiaNames $hwnd)
