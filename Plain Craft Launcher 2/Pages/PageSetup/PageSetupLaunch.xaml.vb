@@ -516,7 +516,7 @@ PreFin:
                 End If
         End Select
         If Message <> "" Then
-            If ForceX64 Then Message = "已开启“强制使用 X64 Java”，将按 x64 版本处理。" & vbCrLf & Message
+            If ForceX64 Then Message = "已开启「强制使用 X64 Java」，将按 x64 版本处理。" & vbCrLf & Message
             MyMsgBox(Message, "提示")
         End If
     End Sub
@@ -526,7 +526,7 @@ PreFin:
         If AniControlEnabled <> 0 OrElse Not user Then Return
         If Not CheckAdvanceForceX64Java.Checked Then Return
         If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return
-        MyMsgBox("已开启“强制使用 X64 Java”。" & vbCrLf &
+        MyMsgBox("已开启「强制使用 X64 Java」。" & vbCrLf &
                   "自动选择和下载 Java 时只使用 x64 版本的 Java（以模拟方式运行），可以使用 GraalVM 等未提供 Windows ARM64 构建的 Java 发行版。" & vbCrLf &
                   "若版本单独指定了 Java，需要改为指定 x64 版本的 Java。", "提示")
     End Sub

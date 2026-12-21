@@ -363,7 +363,7 @@ Public Module ModJava
                     If ForceX64 AndAlso IsArm64Java(ChosenJava) Then
                         If TryFixOrHint Then
                             SwitchToInstanceSetup(Instance)
-                            MyMsgBox($"当前已开启“强制使用 X64 Java”，但该版本在版本设置中指定的 Java 是 ARM64 版本：{vbCrLf}{ChosenJava}{vbCrLf}{vbCrLf}请取消“强制使用 X64 Java”，或改为指定一个 x64 版本的 Java。",
+                            MyMsgBox($"当前已开启「强制使用 X64 Java」，但该版本在版本设置中指定的 Java 是 ARM64 版本：{vbCrLf}{ChosenJava}{vbCrLf}{vbCrLf}请取消「强制使用 X64 Java」，或改为指定一个 x64 版本的 Java。",
                                 "Java 架构不匹配", IsWarn:=True, ForceWait:=True)
                         End If
                         p?.Finish() : Return Nothing '<==== 指定的 Java 架构与强制设置冲突
