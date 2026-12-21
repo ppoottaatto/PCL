@@ -480,9 +480,7 @@ PreFin:
     'Java 下载源提示
     Private Sub ComboAdvanceJavaDownload_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboAdvanceJavaDownload.SelectionChanged
         If AniControlEnabled <> 0 Then Return
-        Dim IsArmProcess As Boolean = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
-        Dim ForceX64 As Boolean = IsArmProcess AndAlso Settings.Get(Of Boolean)("LaunchAdvanceForceX64Java")
-        Dim IsArm64 As Boolean = IsArmProcess AndAlso Not ForceX64
+        Dim IsArm64 As Boolean = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
         Dim Message As String = ""
         Select Case ComboAdvanceJavaDownload.SelectedIndex
             Case 1 ' Microsoft OpenJDK
@@ -515,20 +513,7 @@ PreFin:
                               "Microsoft OpenJDK 未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
                 End If
         End Select
-        If Message <> "" Then
-            If ForceX64 Then Message = "已开启「强制使用 X64 Java」，将按 x64 版本处理。" & vbCrLf & Message
-            MyMsgBox(Message, "提示")
-        End If
-    End Sub
-
-    '强制使用 X64 Java 提示
-    Private Sub CheckAdvanceForceX64Java_Change(sender As Object, user As Boolean) Handles CheckAdvanceForceX64Java.Change
-        If AniControlEnabled <> 0 OrElse Not user Then Return
-        If Not CheckAdvanceForceX64Java.Checked Then Return
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return
-        MyMsgBox("已开启「强制使用 X64 Java」。" & vbCrLf &
-                  "自动选择和下载 Java 时只使用 x64 版本的 Java（以模拟方式运行），可以使用 GraalVM 等未提供 Windows ARM64 构建的 Java 发行版。" & vbCrLf &
-                  "若版本单独指定了 Java，需要改为指定 x64 版本的 Java。", "提示")
+        If Message <> "" Then MyMsgBox(Message, "提示")
     End Sub
 
 #End Region

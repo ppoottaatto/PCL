@@ -122,11 +122,10 @@ Public Module ModJava
 #Region "选取"
 
     ''' <summary>
-    ''' 当前是否强制使用 x64 Java。仅在 ARM64 设备上生效，全局或当前版本设置开启其一即生效。
+    ''' 当前版本是否强制使用 x64 Java。仅在 ARM64 设备上生效，由版本独立设置控制。
     ''' </summary>
     Public Function IsForceX64Java(Optional Instance As McInstance = Nothing) As Boolean
         If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return False
-        If Settings.Get(Of Boolean)("LaunchAdvanceForceX64Java") Then Return True
         Return Instance IsNot Nothing AndAlso Settings.Get(Of Boolean)("VersionAdvanceForceX64Java", Instance)
     End Function
 

@@ -76,10 +76,54 @@ jobs:
     runs-on: windows-11-arm
     continue-on-error: true
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
       - name: Download exe
         uses: actions/download-artifact@v4
         with:
           name: PCL2-exe
+
+      - name: Verify WebP decoder on ARM64
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'webptest'
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item 'Plain Craft Launcher 2\Resources\Imazen.WebP.dll' (Join-Path $dir 'Imazen.WebP.dll')
+          Copy-Item 'Plain Craft Launcher 2\Resources\libwebp-arm64.dll' (Join-Path $dir 'libwebp.dll')
+          Copy-Item 'Plain Craft Launcher 2\Resources\libsharpyuv-arm64.dll' (Join-Path $dir 'libsharpyuv.dll')
+          "vcruntime140.dll present: $(Test-Path "$env:windir\System32\vcruntime140.dll")"
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class NativeDir {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            public static extern bool SetDllDirectory(string path);
+          }
+          "@
+          [Environment]::CurrentDirectory = $dir
+          [void][NativeDir]::SetDllDirectory($dir)
+          $bytes = [Convert]::FromBase64String('UklGRuYAAABXRUJQVlA4INoAAADQBgCdASpAADAAPm0skkYyIqGhLUgCQA2JZD6EoDHACjLDqFpoAAlfhpmz9oShbs+hUF3/fyb7m4wggv//2wAA/v+8pJ92kBkhAvvPNarZpe53H/7uUt0vmjt/mem9jXeIefhuEfRT0+mGZj552oZkbpdmHv9pHetQyTL8BbV96P0/9Vff/0zJLxm/UpbpPFFOTOF3Sf9CtT/DLwuwLtB174boDxW9uBxshaGpYin/dvlyuTB6CS2l16ZEiz1iA3uF3JgTzf/iBvGG5fJPAkIYCTRCvkXwUAAAAA==')
+          $asm = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $dir 'Imazen.WebP.dll')))
+          $dec = $asm.CreateInstance('Imazen.WebP.SimpleDecoder')
+          $bmp = $dec.DecodeFromBytes($bytes, [long]$bytes.Length)
+          "WebP decoded: $($bmp.Width)x$($bmp.Height) $($bmp.PixelFormat)"
+          if ($bmp.Width -ne 64 -or $bmp.Height -ne 48) { throw "Unexpected WebP size: $($bmp.Width)x$($bmp.Height)" }
+          $p = $bmp.GetPixel(10, 20)
+          "pixel(10,20): A=$($p.A) R=$($p.R) G=$($p.G) B=$($p.B)"
+          if ($p.A -ne 255 -or [Math]::Abs($p.R - 37) -gt 8 -or [Math]::Abs($p.G - 102) -gt 8 -or [Math]::Abs($p.B - 62) -gt 8) {
+            throw "Unexpected WebP pixel: $p"
+          }
+          Add-Type -AssemblyName System.Drawing
+          $bmp.Save((Join-Path $env:GITHUB_WORKSPACE 'webp-arm64.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          $bmp.Dispose()
+          "WebP decode OK on ARM64"
+          $used = [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object { $_.GetName().Name }
+          "Loaded assemblies sample: $($used -join ', ')"
 
       - name: Run launcher and capture evidence
         shell: pwsh
@@ -173,4 +217,5 @@ jobs:
           path: |
             screenshot.png
             window.png
+            webp-arm64.png
           if-no-files-found: warn

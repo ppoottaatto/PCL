@@ -140,7 +140,7 @@
       <HintPath>Resources\ThrottleDebounce.dll</HintPath>
       <Private>False</Private>
     </Reference>
-    <Reference Include="Imazen.WebP, Version=10.0.1.0, Culture=neutral, processorArchitecture=MSIL">
+    <Reference Include="Imazen.WebP, Version=11.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>Resources\Imazen.WebP.dll</HintPath>
       <Private>False</Private>
@@ -898,6 +898,9 @@
   <ItemGroup>
     <None Include="Resources\Imazen.WebP.dll" />
     <None Include="Resources\libwebp64.dll" />
+    <None Include="Resources\libwebp-arm64.dll" />
+    <None Include="Resources\libsharpyuv64.dll" />
+    <None Include="Resources\libsharpyuv-arm64.dll" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Resources\CacheCow.Client.FileStore.dll" />

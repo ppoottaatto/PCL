@@ -104,7 +104,6 @@ Public Class Settings
         New Setting("LaunchAdvanceRunWait", True),
         New Setting("LaunchAdvanceDisableJLW", False),
         New Setting("LaunchAdvanceDisableLUA", False),
-        New Setting("LaunchAdvanceForceX64Java", False),
         New Setting("LaunchAdvanceGraphicCard", True, Source:=Sources.Registry),
         New Setting("LaunchAdvanceGC", 4),
         New Setting("LaunchAdvanceJavaDownload", 0),

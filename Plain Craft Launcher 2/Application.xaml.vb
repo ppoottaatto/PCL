@@ -234,7 +234,9 @@ RetryCacheCheck:
     Private Shared Sub ExtractLibwebp() '这个方法会调用 ModBase，进而调用 MeloongCore，所以不能放在 New 里
         SetDllDirectory(PathUtils.RemoveSlashSuffix(PathPure.Value))
         Try
-            ExtractResources(PathPure.Value & "libwebp.dll", "libwebp64")
+            Dim IsArm64 As Boolean = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
+            ExtractResources(PathPure.Value & "libsharpyuv.dll", If(IsArm64, "libsharpyuvarm64", "libsharpyuv64"))
+            ExtractResources(PathPure.Value & "libwebp.dll", If(IsArm64, "libwebparm64", "libwebp64"))
         Catch ex As Exception
             Logger.Warn(ex, "写入 libwebp.dll 失败") '防止同时加载多个图片时，同时写入文件导致文件占用，进而导致崩溃
         End Try

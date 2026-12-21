@@ -266,7 +266,7 @@
                         <local:MyCheckBox Height="28" Text="禁用 LWJGL Unsafe Agent" local:SettingService.Key="VersionAdvanceDisableLUA"
                                           ToolTip="是否使用 LWJGL Unsafe Agent 修复 LWJGL 3.4.1 的一个性能问题。&#xa;详见：https://github.com/HMCL-dev/lwjgl-unsafe-agent" />
                         <local:MyCheckBox Height="28" x:Name="CheckAdvanceForceX64Java" Text="强制使用 X64 Java" local:SettingService.Key="VersionAdvanceForceX64Java"
-                                          ToolTip="启用后，该版本自动选择和下载 Java 时只使用 x64 版本的 Java（以模拟方式运行），因此可以使用 GraalVM 等未提供 Windows ARM64 构建的 Java 发行版。&#xa;仅在 ARM64 设备上生效，全局开启“强制使用 X64 Java”时同样生效；若该版本指定了 ARM64 版 Java，将提示无法使用。" />
+                                          ToolTip="启用后，该版本自动选择和下载 Java 时只使用 x64 版本的 Java（以模拟方式运行），因此可以使用 GraalVM 等未提供 Windows ARM64 构建的 Java 发行版。&#xa;仅在 ARM64 设备上生效；若该版本指定了 ARM64 版 Java，将提示无法使用。" />
                     </StackPanel>
                 </Grid>
             </local:MyCard>
