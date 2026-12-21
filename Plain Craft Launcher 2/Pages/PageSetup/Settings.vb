@@ -191,6 +191,7 @@ Public Class Settings
         New Setting("VersionArgumentJavaSelect", "使用全局设置", Source:=Sources.Instance),
         New Setting("VersionArgumentJavaV2", 0, Source:=Sources.Instance),
         New Setting("VersionArgumentJavaRange", "", Source:=Sources.Instance),
+        New Setting("VersionArm64LwjglWarnJava", "", Source:=Sources.Instance),
         New Setting("VersionServerEnter", "", Source:=Sources.Instance),
         New Setting("VersionServerLogin", 0, Source:=Sources.Instance, OnChanged:=AddressOf PageInstanceSetup.OnVersionServerLoginChanged),
         New Setting("VersionServerNide", "", Source:=Sources.Instance),

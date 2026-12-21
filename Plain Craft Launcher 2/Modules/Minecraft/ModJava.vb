@@ -299,6 +299,11 @@ Public Module ModJava
     End Function
 
     ''' <summary>
+    ''' 本次启动流程中自动下载并选中的 Java；若未发生自动下载则为 null。
+    ''' </summary>
+    Public LastLaunchAutoDownloadedJava As Java = Nothing
+
+    ''' <summary>
     ''' 根据版本或 Java 范围要求寻找适合的 Java。
     ''' 若指定了 <paramref name="TryFixOrHint"/>，则会在找不到时会尝试下载 Java 或提示用户下载，否则只会静默运行。
     ''' </summary>
@@ -307,6 +312,8 @@ Public Module ModJava
         Try
             If Target.Is(Of McInstance) Then MigrateInstanceJavaSettings(Target.As(Of McInstance), c, p?.SplitTo(0.2)) '迁移
             Dim Instance As McInstance = If(Target.Is(Of McInstance), Target.As(Of McInstance), Nothing)
+            Dim TrackAutoDownload As Boolean = Instance IsNot Nothing AndAlso TryFixOrHint '仅启动流程会同时满足这两个条件
+            If TrackAutoDownload Then LastLaunchAutoDownloadedJava = Nothing
             Dim ForceX64 As Boolean = IsForceX64Java(Instance)
             Select Case If(Instance Is Nothing, 0, Settings.Get(Of Integer)("VersionArgumentJavaV2", Instance))
 
@@ -453,6 +460,7 @@ Public Module ModJava
                                     Result = SelectJavaFromJavaList()
                                     If Result IsNot Nothing Then
                                         DownloadSucceeded = True
+                                        If TrackAutoDownload Then LastLaunchAutoDownloadedJava = Result
                                         p?.Finish() : Return Result
                                     End If
                                 Else
@@ -472,6 +480,7 @@ Public Module ModJava
                                         Result = SelectJavaFromJavaList()
                                         If Result IsNot Nothing Then
                                             DownloadSucceeded = True
+                                            If TrackAutoDownload Then LastLaunchAutoDownloadedJava = Result
                                             p?.Finish() : Return Result
                                         End If
                                     End If
@@ -489,6 +498,7 @@ Public Module ModJava
                                 DownloadVendorJava(1, 8, False, c, p?.SplitTo(0.9))
                                 Result = SelectJavaFromJavaList()
                                 If Result IsNot Nothing Then
+                                    If TrackAutoDownload Then LastLaunchAutoDownloadedJava = Result
                                     p?.Finish() : Return Result
                                 End If
                             Catch ex As Exception
@@ -590,7 +600,10 @@ Public Module ModJava
                             JavaLoader.Cancel() '确保取消时中止 Java 下载
                         End Try
                         Result = SelectJavaFromJavaList()
-                        If Result IsNot Nothing Then p?.Finish() : Return Result
+                        If Result IsNot Nothing Then
+                            If TrackAutoDownload Then LastLaunchAutoDownloadedJava = Result
+                            p?.Finish() : Return Result
+                        End If
                         Throw New Exception($"下载 Java {JavaToDownload.ComponentName} 后仍然无法找到合适的 Java")
                     End SyncLock
             End Select

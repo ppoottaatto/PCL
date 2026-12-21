@@ -1189,6 +1189,21 @@ Retry:
     End Sub
 
     ''' <summary>
+    ''' 判断本次启动是否需要显示 ARM64 Java 的 LWJGL 兼容性警告。
+    ''' 仅在版本首次启动、切换 Java 后的首次启动，或本次启动自动下载了 Java，
+    ''' 且当前 Java 版本满足该版本的 Java 版本要求时显示一次。
+    ''' </summary>
+    Private Function ShouldShowArm64JavaWarn(Instance As McInstance, Java As Java) As Boolean
+        If Instance Is Nothing OrElse Java Is Nothing OrElse Java.Version Is Nothing Then Return False
+        Dim CurrentKey As String = Java.Folder & "|" & Java.Version.ToString()
+        Dim LastKey As String = Settings.Get(Of String)("VersionArm64LwjglWarnJava", Instance)
+        Settings.Set("VersionArm64LwjglWarnJava", CurrentKey, Instance)
+        Dim AutoDownloaded As Boolean = LastLaunchAutoDownloadedJava IsNot Nothing AndAlso LastLaunchAutoDownloadedJava.Equals(Java)
+        If LastKey = CurrentKey AndAlso Not AutoDownloaded Then Return False
+        Return GetJavaRequirement(Instance).Range.Contains(Java.Version)
+    End Function
+
+    ''' <summary>
     ''' 获取当前启动实际使用的支持库列表，并在需要时给出 ARM64 兼容性提醒。
     ''' ARM64 版 PCL 会根据所选 Java 的架构过滤 Natives：x64 Java 使用 x64 Natives，
     ''' ARM64 Java 使用 ARM64 Natives；1.13–1.18.2 等旧版 LWJGL 3 会改用 LWJGL 3.3.1（ARM64）。
@@ -1197,6 +1212,9 @@ Retry:
         Dim Libs As List(Of McLibEntry) = McLibListGet(Instance, True, "x64") '默认按 x64 处理，保持非 ARM64 环境与原版行为一致
         If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return Libs
 
+        Dim ShowWarn As Boolean = False
+        If ShowHint Then ShowWarn = ShouldShowArm64JavaWarn(Instance, Java)
+
         Dim IsArmJava As Boolean = Java IsNot Nothing AndAlso Java.OsArch IsNot Nothing AndAlso Java.OsArch.Contains("aarch64")
         If Not IsArmJava Then Return Libs 'x64 Java（模拟运行）需要 x64 Natives
 
@@ -1204,13 +1222,13 @@ Retry:
 
         ' 低于 1.13 的版本：只做提醒，不检测 lwjgl3ify 等组件，也不强制改用 x64 Java（安装了 lwjgl3ify 等仍可用 ARM64 Java）
         If Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) Then
-            If ShowHint Then
-                MyMsgBox($"{Instance.VersionDisplayName} 低于 1.13，原版使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+            If ShowWarn Then
+                MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             End If
             Return Libs
         End If
         If McIsLwjgl2(Libs) Then
-            If ShowHint Then MyMsgBox($"检测到 {Instance.VersionDisplayName} 正在使用 ARM64 版 Java，但该版本基于 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+            If ShowWarn Then MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             Return Libs
         End If
 
@@ -1219,7 +1237,7 @@ Retry:
             (LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 1)) OrElse
             (LwjglVersion Is Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(19, 0))
         If NeedArmLwjgl Then
-            If ShowHint Then MyMsgBox("检测到 1.13–1.18.2 版本正在使用 ARM64 版 Java：原版 LWJGL 不支持 ARM64，将下载并替换为 LWJGL 3.3.1（ARM64）。该方案并不被推荐，LWJGL 3.3.1 可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中改用 x64 版 Java（以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+            If ShowWarn Then MyMsgBox($"您正在使用 ARM64 版 Java 尝试启动{Instance.VersionDisplayName}，该版本的原版 LWJGL 不支持 Windows ARM64，将下载并替换为 LWJGL 3.3.1。LWJGL 3.3.1 高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
             Return McApplyArm64Lwjgl3(Libs)
         End If
 
