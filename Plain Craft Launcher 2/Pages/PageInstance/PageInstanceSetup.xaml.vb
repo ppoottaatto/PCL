@@ -548,6 +548,12 @@ PreFin:
         Settings.Set("VersionArgumentIndieV2", sender.SelectedIndex = 0, Instance:=PageInstanceLeft.Instance)
     End Sub
 
+    '强制使用 X64 Java
+    Private Sub CheckAdvanceForceX64Java_Change(sender As Object, user As Boolean) Handles CheckAdvanceForceX64Java.Change
+        If AniControlEnabled <> 0 OrElse Not user Then Return
+        PageInstanceLeft.ReloadCurrentJava()
+    End Sub
+
     '启动前执行命令
     Private Sub TextAdvanceRun_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextAdvanceRun.TextChanged
         CheckAdvanceRunWait.Visibility = (TextAdvanceRun.Text <> "").ToVisibility

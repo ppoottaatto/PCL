@@ -122,6 +122,23 @@ Public Module ModJava
 #Region "选取"
 
     ''' <summary>
+    ''' 当前是否强制使用 x64 Java。仅在 ARM64 设备上生效，全局或当前版本设置开启其一即生效。
+    ''' </summary>
+    Public Function IsForceX64Java(Optional Instance As McInstance = Nothing) As Boolean
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture <> System.Runtime.InteropServices.Architecture.Arm64 Then Return False
+        If Settings.Get(Of Boolean)("LaunchAdvanceForceX64Java") Then Return True
+        Return Instance IsNot Nothing AndAlso Settings.Get(Of Boolean)("VersionAdvanceForceX64Java", Instance)
+    End Function
+
+    ''' <summary>
+    ''' 判断指定的 Java 是否为 Windows ARM64 版本。
+    ''' </summary>
+    Public Function IsArm64Java(Java As Java) As Boolean
+        Return Java IsNot Nothing AndAlso Java.OsArch IsNot Nothing AndAlso
+               (Java.OsArch.Contains("aarch64") OrElse Java.OsArch.Contains("arm64"))
+    End Function
+
+    ''' <summary>
     ''' 分析指定 Minecraft 版本的基础 Java 版本要求。不受设置影响。
     ''' 如果由于 Java 版本要求冲突而导致没有可用的 Java，则返回 null。
     ''' </summary>
@@ -172,7 +189,7 @@ Public Module ModJava
 
         'ARM64：旧版本限制 Java 上限，避免自动选中 Java 12+（尤其是 Java 25）导致无法启动，
         ' 同时让后续的 ARM64 Java 自动下载能选到合适的版本（1.13–1.16.5 用 11，1.17–1.18.2 用 17）
-        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Instance.Version.Valid Then
+        If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Instance.Version.Valid AndAlso Not IsForceX64Java(Instance) Then
             If Instance.Version.Vanilla < New Version(17, 0) Then
                 AddConstraint(ValueRange(Of Version).LessThan(New Version(12, 0)))
             ElseIf Instance.Version.Vanilla < New Version(19, 0) Then
@@ -291,13 +308,14 @@ Public Module ModJava
         Try
             If Target.Is(Of McInstance) Then MigrateInstanceJavaSettings(Target.As(Of McInstance), c, p?.SplitTo(0.2)) '迁移
             Dim Instance As McInstance = If(Target.Is(Of McInstance), Target.As(Of McInstance), Nothing)
+            Dim ForceX64 As Boolean = IsForceX64Java(Instance)
             Select Case If(Instance Is Nothing, 0, Settings.Get(Of Integer)("VersionArgumentJavaV2", Instance))
 
                 Case 2 '============================= 使用版本文件夹中的 Java =============================
 
                     '查找版本文件夹下的 Java
                     Logger.Info($"版本设置要求使用版本文件夹中的 Java：{Instance.PathVersion}")
-                    Dim JavaFound = JavaUtils.SearchFoldersAsync(True, {Instance.PathVersion}, c, p?.SplitTo(1)).Run().FirstOrDefault()
+                    Dim JavaFound = JavaUtils.SearchFoldersAsync(True, {Instance.PathVersion}, c, p?.SplitTo(1)).Run().FirstOrDefault(Function(j) Not (ForceX64 AndAlso IsArm64Java(j)))
                     If JavaFound IsNot Nothing Then
                         Logger.Info($"已发现版本文件夹中的 Java：{JavaFound}")
                         Return JavaFound
@@ -342,6 +360,14 @@ Public Module ModJava
                         End If
                         p?.Finish() : Return Nothing '<==== 指定的 Java 存在异常
                     End If
+                    If ForceX64 AndAlso IsArm64Java(ChosenJava) Then
+                        If TryFixOrHint Then
+                            SwitchToInstanceSetup(Instance)
+                            MyMsgBox($"当前已开启“强制使用 X64 Java”，但该版本在版本设置中指定的 Java 是 ARM64 版本：{vbCrLf}{ChosenJava}{vbCrLf}{vbCrLf}请取消“强制使用 X64 Java”，或改为指定一个 x64 版本的 Java。",
+                                "Java 架构不匹配", IsWarn:=True, ForceWait:=True)
+                        End If
+                        p?.Finish() : Return Nothing '<==== 指定的 Java 架构与强制设置冲突
+                    End If
                     p?.Finish() : Return ChosenJava '<==== 成功找到并检查通过
 
                 Case Else '======================== 根据版本范围自动选择 JavaList 中的 Java ========================
@@ -364,6 +390,10 @@ Public Module ModJava
                                 Continue For
                             End If
                             If ChosenJava.Version Is Nothing OrElse Not Range.Contains(ChosenJava.Version) Then Continue For '版本范围
+                            If ForceX64 AndAlso IsArm64Java(ChosenJava) Then
+                                Logger.Info($"已开启强制使用 X64 Java，跳过 ARM64 版 Java：{ChosenJava}")
+                                Continue For
+                            End If
                             Logger.Info($"已选定 Java：{ChosenJava}")
                             Return ChosenJava
                         Next
@@ -383,8 +413,9 @@ Public Module ModJava
 
                         ' 自动下载所选发行版的 Java（x64 与 ARM64 通用）
                         ' ARM64 上低于 1.13 的版本没有原版 ARM64 Natives，不下载 ARM64 版 Java，仅按需下载 x64 版的 Java 8
+                        ' 开启“强制使用 X64 Java”后按 x64 处理（ARM64 设备上以模拟方式运行 x64 Java）
                         Dim IsArm64 As Boolean =
-                            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64
+                            System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Not ForceX64
                         Dim IsLegacyArm64 As Boolean = IsArm64 AndAlso Instance IsNot Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0)
                         ' 设置项：0=默认（x64 使用 Mojang 提供的 Java 下载列表，ARM64 使用 Microsoft OpenJDK），1=Microsoft OpenJDK，2=Zulu JDK，3=GraalVM JDK
                         ' DownloadVendor：0=Microsoft OpenJDK，1=Zulu JDK，2=GraalVM JDK，-1=不使用发行版，直接使用 Mojang 提供的 Java 下载列表
