@@ -502,15 +502,14 @@ PreFin:
                     Message = "GraalVM 未提供任何 Windows ARM64 构建。" & vbCrLf &
                               "在 ARM64 设备上自动下载 Java 时，将改为下载 Microsoft OpenJDK。" & vbCrLf &
                               "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。" & vbCrLf &
-                              "GraalVM 与 Microsoft OpenJDK 均未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
+                              "GraalVM 未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
                 Else
                     Message = "GraalVM 未提供 Java 8 构建。" & vbCrLf &
                               "自动下载 Java 8 时，将使用 Mojang 提供的 Java 下载列表。"
                 End If
             Case Else ' 默认：x64 使用 Mojang 提供的 Java 下载列表，ARM64 使用 Microsoft OpenJDK
                 If IsArm64 Then
-                    Message = "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。" & vbCrLf &
-                              "Microsoft OpenJDK 未提供 Java 8 构建，该 x64 版本将使用 Mojang 提供的 Java 下载列表。"
+                    Message = "没有任何可信任的厂商提供 Windows ARM64 版本的 Java 8 构建，下载 Java 8 时将会下载 x64 版本（模拟运行）。"
                 End If
         End Select
         If Message <> "" Then MyMsgBox(Message, "提示")
