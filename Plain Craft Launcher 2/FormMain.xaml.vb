@@ -1275,6 +1275,7 @@ Public Class FormMain
         DownloadResourcePack = 5
         DownloadShader = 6
         DownloadMap = 7
+        DownloadJava = 9
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2

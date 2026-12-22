@@ -385,6 +385,7 @@ EndHint:
     Public FrmDownloadShader As PageDownloadShader
     Public FrmDownloadMap As PageDownloadMap
     Public FrmDownloadResourcePack As PageDownloadResourcePack
+    Public FrmDownloadJava As PageDownloadJava
 
     '设置页面声明
     Public FrmSetupLeft As PageSetupLeft

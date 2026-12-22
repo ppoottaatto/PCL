@@ -62,6 +62,15 @@
                     </x:Array>
                 </local:MyListItem.Buttons>
             </local:MyListItem>
+            <TextBlock Text="其他" Margin="13,20,5,4" Opacity="0.6" FontSize="12" />
+            <local:MyListItem x:Name="ItemJava" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="9" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="Java"
+                  LogoScale="0.95" Logo="M160 392 H640 V608 C640 744 548 832 420 832 H380 C252 832 160 744 160 608 Z M680 472 H752 C836 472 888 532 888 600 C888 676 824 728 744 728 H680 V648 H740 C782 648 800 628 800 600 C800 572 780 552 740 552 H680 Z M120 872 H888 V944 H120 Z M256 264 C256 200 312 176 312 112 C312 88 300 64 280 48 L328 16 C360 40 376 80 376 120 C376 184 312 216 312 272 Z M408 264 C408 200 464 176 464 112 C464 88 452 64 432 48 L480 16 C512 40 528 80 528 120 C528 184 464 216 464 272 Z">
+                <local:MyListItem.Buttons>
+                    <x:Array Type="{x:Type local:MyIconButton}">
+                        <local:MyIconButton Tag="9" ToolTip="刷新" LogoScale="0.85" Click="Refresh_Click" Logo="M512.0 838.3c-80.2 0-153.4-29.3-210.2-77.4l75.5-75.5c11.5-11.5 25.8-22.0 25.8-37.0a27.2 27.2 0 0 0-27.1-27.1H104.0c-27.1 0-27.1 23.9-27.1 27.1v271.9a27.1 27.1 0 0 0 27.1 27.1c15.0 0 27.8-16.6 42.5-31.2l77.9-77.9c76.6 67.7 177.1 108.9 287.4 108.9 221.7 0 404.5-166.0 431.2-380.6h-109.8c-25.9 154.2-159.7 271.9-321.3 271.9zM919.9 76.6c-15.0 0-27.8 16.6-42.5 31.3L799.5 185.8c-76.5-67.7-177.1-108.9-287.4-108.9-221.8 0-404.5 166.1-431.3 380.6H190.6c25.9-154.2 159.7-271.9 321.4-271.9 80.2 0 153.4 29.3 210.1 77.4l-75.5 75.5c-11.6 11.5-25.8 22.0-25.8 37.1a27.2 27.2 0 0 0 27.1 27.1h271.9c27.1 0 27.1-23.9 27.1-27.1V103.8a27.1 27.1 0 0 0-27.1-27.1z" />
+                    </x:Array>
+                </local:MyListItem.Buttons>
+            </local:MyListItem>
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageLeft>

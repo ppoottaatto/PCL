@@ -406,11 +406,20 @@ PreFin:
                     HintArgumentJava.Text = $"正在查找 Java……"
                     HintArgumentJava.Theme = MyHint.Themes.Blue
                 ElseIf JavaWorker.LastResult Is Nothing Then
+                    Dim ForceX64 As Boolean = IsForceX64Java(PageInstanceLeft.Instance)
                     If ComboArgumentJava.SelectedIndex = 0 Then
-                        HintArgumentJava.Text = $"你的电脑上没有可供该版本使用的 Java，PCL 会在启动游戏时自动下载。"
+                        If ForceX64 Then
+                            HintArgumentJava.Text = $"未找到X64 Java，PCL 会在启动游戏时自动下载。"
+                        Else
+                            HintArgumentJava.Text = $"你的电脑上没有可供该版本使用的 Java，PCL 会在启动游戏时自动下载。"
+                        End If
                         HintArgumentJava.Theme = MyHint.Themes.Yellow
                     Else
-                        HintArgumentJava.Text = $"该版本的版本文件夹中没有发现任何 Java！{vbCrLf}请点击此处打开版本文件夹，然后将 Java 文件夹复制进去。"
+                        If ForceX64 Then
+                            HintArgumentJava.Text = $"版本文件夹中没有发现 X64 版的 Java！{vbCrLf}请点击此处打开版本文件夹，然后将 X64 版的 Java 文件夹复制进去。"
+                        Else
+                            HintArgumentJava.Text = $"该版本的版本文件夹中没有发现任何 Java！{vbCrLf}请点击此处打开版本文件夹，然后将 Java 文件夹复制进去。"
+                        End If
                         HintArgumentJava.Theme = MyHint.Themes.Red
                     End If
                 Else
@@ -439,7 +448,11 @@ PreFin:
                     HintArgumentJava.Text = $"正在查找 Java……"
                     HintArgumentJava.Theme = MyHint.Themes.Blue
                 ElseIf JavaWorker.LastResult Is Nothing Then
-                    HintArgumentJava.Text = $"你的电脑上没有任何 Java 符合该版本范围！{vbCrLf}如果 Mojang 提供了对应版本的 Java，PCL 会在启动游戏时自动下载。"
+                    If IsForceX64Java(PageInstanceLeft.Instance) Then
+                        HintArgumentJava.Text = $"未找到X64 Java，没有任何 X64 版本的 Java 符合该版本范围！{vbCrLf}如果 Mojang 提供了对应版本的 Java，PCL 会在启动游戏时自动下载。"
+                    Else
+                        HintArgumentJava.Text = $"你的电脑上没有任何 Java 符合该版本范围！{vbCrLf}如果 Mojang 提供了对应版本的 Java，PCL 会在启动游戏时自动下载。"
+                    End If
                     HintArgumentJava.Theme = MyHint.Themes.Yellow
                 Else
                     HintArgumentJava.Text = $"将会使用：{JavaWorker.LastResult}"
@@ -477,7 +490,7 @@ PreFin:
         Dim SelectedJava As Java = Configs.JavaForced.Get(PageInstanceLeft.Instance.Config)
         '更新下拉框文本
         If Not Configs.JavaList.Get().Any() Then
-            LabArgumentJava.Text = "未找到 Java，点击以导入已有的 Java"
+            LabArgumentJava.Text = If(IsForceX64Java(PageInstanceLeft.Instance), "未找到X64 Java，点击以导入已有的 Java", "未找到 Java，点击以导入已有的 Java")
         ElseIf SelectedJava Is Nothing Then
             LabArgumentJava.Text = "点击选择 Java …"
         Else

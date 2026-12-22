@@ -186,13 +186,12 @@ Public Module ModJava
             AddConstraint(ValueRange(Of Version).LessThan(New Version(9, 0)))
         End If
 
-        'ARM64：旧版本限制 Java 上限，避免自动选中 Java 12+（尤其是 Java 25）导致无法启动，
-        ' 同时让后续的 ARM64 Java 自动下载能选到合适的版本（1.13–1.16.5 用 11，1.17–1.18.2 用 17）
+        'ARM64：低于 1.17 的旧版本限制 Java 上限，避免自动选中 Java 12+（尤其是 Java 25）导致无法启动，
+        ' 同时让后续的 ARM64 Java 自动下载能选到合适的版本（1.13–1.16.5 用 11）
+        ' 1.17–1.18.2 保持与原版一致（至少 Java 16，1.18 pre2+ 至少 Java 17），避免 1.18 选到 Java 16
         If System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture = System.Runtime.InteropServices.Architecture.Arm64 AndAlso Instance.Version.Valid AndAlso Not IsForceX64Java(Instance) Then
             If Instance.Version.Vanilla < New Version(17, 0) Then
                 AddConstraint(ValueRange(Of Version).LessThan(New Version(12, 0)))
-            ElseIf Instance.Version.Vanilla < New Version(19, 0) Then
-                AddConstraint(ValueRange(Of Version).ClosedOpen(New Version(16, 0), New Version(18, 0)))
             End If
         End If
 
@@ -329,8 +328,13 @@ Public Module ModJava
                     '未能找到
                     If TryFixOrHint Then
                         SwitchToInstanceSetup(Instance)
-                        MyMsgBox($"该版本的版本设置选择了 {vbLQ}使用版本文件夹中的 Java{vbRQ}，但版本文件夹里没能找到 Java。{vbCrLf}请先修改启动选项中的 Java 设置，或在版本文件夹中放一个 Java，然后再试。",
-                            "未找到 Java", IsWarn:=True, ForceWait:=True)
+                        If ForceX64 Then
+                            MyMsgBox($"该版本的版本设置选择了 {vbLQ}使用版本文件夹中的 Java{vbRQ}，但版本文件夹里没有找到 X64 版的 Java。{vbCrLf}请先修改启动选项中的 Java 设置，或在版本文件夹中放一个 X64 版的 Java，然后再试。",
+                                "未找到X64 Java", IsWarn:=True, ForceWait:=True)
+                        Else
+                            MyMsgBox($"该版本的版本设置选择了 {vbLQ}使用版本文件夹中的 Java{vbRQ}，但版本文件夹里没能找到 Java。{vbCrLf}请先修改启动选项中的 Java 设置，或在版本文件夹中放一个 Java，然后再试。",
+                                "未找到 Java", IsWarn:=True, ForceWait:=True)
+                        End If
                     End If
                     Return Nothing
 
@@ -369,8 +373,8 @@ Public Module ModJava
                     If ForceX64 AndAlso IsArm64Java(ChosenJava) Then
                         If TryFixOrHint Then
                             SwitchToInstanceSetup(Instance)
-                            MyMsgBox($"当前已开启「强制使用 X64 Java」，但该版本在版本设置中指定的 Java 是 ARM64 版本：{vbCrLf}{ChosenJava}{vbCrLf}{vbCrLf}请取消「强制使用 X64 Java」，或改为指定一个 x64 版本的 Java。",
-                                "Java 架构不匹配", IsWarn:=True, ForceWait:=True)
+                            MyMsgBox($"未找到X64 Java。当前已开启「强制使用 X64 Java」，但该版本在版本设置中指定的 Java 是 ARM64 版本：{vbCrLf}{ChosenJava}{vbCrLf}{vbCrLf}请取消「强制使用 X64 Java」，或改为指定一个 x64 版本的 Java。",
+                                "未找到X64 Java", IsWarn:=True, ForceWait:=True)
                         End If
                         p?.Finish() : Return Nothing '<==== 指定的 Java 架构与强制设置冲突
                     End If
@@ -588,7 +592,11 @@ Public Module ModJava
                                     Description = $"版本低于 {Range.Upper} 的 Java"
                                 End If
                             End If
-                            MyMsgBox($"PCL 没能找到合适的 Java。{vbCrLf}请在网上搜索并手动安装{Description}， 然后在【设置 → 启动 → 高级选项 → Java 列表】中导入它。", "需要手动安装 Java")
+                            If ForceX64 Then
+                                MyMsgBox($"未找到X64 Java。{vbCrLf}请在网上搜索并手动安装{Description}（X64 版本），然后在【设置 → 启动 → 高级选项 → Java 列表】中导入它。", "未找到X64 Java")
+                            Else
+                                MyMsgBox($"PCL 没能找到合适的 Java。{vbCrLf}请在网上搜索并手动安装{Description}， 然后在【设置 → 启动 → 高级选项 → Java 列表】中导入它。", "需要手动安装 Java")
+                            End If
                             Return Nothing
                         End If
 
