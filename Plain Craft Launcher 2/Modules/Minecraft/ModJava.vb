@@ -451,11 +451,13 @@ Public Module ModJava
                         End If
                         Dim DownloadSucceeded As Boolean = False
                         Dim NoNativeCandidate As Boolean = IsLegacyArm64
+                        Dim Java11NoticeShown As Boolean = False
                         If Not IsLegacyArm64 AndAlso DownloadVendor >= 0 Then
                             Try
                                 Dim VendorMajor As Integer = GetVendorJavaMajor(DownloadVendor, Range, IsArm64)
                                 If VendorMajor > 0 Then
                                     Logger.Warn($"电脑中没有合适的 Java，尝试自动下载 {GetJavaVendorName(DownloadVendor)} Java {VendorMajor}（{If(IsArm64, "ARM64", "x64")}）")
+                                    If Not Java11NoticeShown Then Java11NoticeShown = ShowJava11DownloadNotice(Instance, Range, VendorMajor, IsArm64)
                                     DownloadVendorJava(DownloadVendor, VendorMajor, IsArm64, c, p?.SplitTo(0.9))
                                     Result = SelectJavaFromJavaList()
                                     If Result IsNot Nothing Then
@@ -476,6 +478,7 @@ Public Module ModJava
                                     Dim FallbackMajor As Integer = GetVendorJavaMajor(0, Range, IsArm64)
                                     If FallbackMajor > 0 Then
                                         Logger.Warn($"所选 Java 下载源没有合适的版本，回退到 Microsoft OpenJDK Java {FallbackMajor}")
+                                        If Not Java11NoticeShown Then Java11NoticeShown = ShowJava11DownloadNotice(Instance, Range, FallbackMajor, IsArm64)
                                         DownloadVendorJava(0, FallbackMajor, IsArm64, c, p?.SplitTo(0.9))
                                         Result = SelectJavaFromJavaList()
                                         If Result IsNot Nothing Then
@@ -735,6 +738,18 @@ NoForcedJava:
             Case Else
                 Return "Microsoft OpenJDK"
         End Select
+    End Function
+
+    ''' <summary>
+    ''' 当前版本推荐 Java 8，但启动器改为下载 Java 11 时弹出普通提示；未弹出则返回 False。
+    ''' </summary>
+    Private Function ShowJava11DownloadNotice(Instance As McInstance, Range As ValueRange(Of Version), Major As Integer, IsArm64 As Boolean) As Boolean
+        If Major <> 11 OrElse Instance Is Nothing Then Return False
+        If Not Range.Contains(New Version(8, 0)) Then Return False
+        Dim Reason As String = If(IsArm64, " Windows ARM64 上没有可用的 Java 8", "所选 Java 下载源没有提供 Java 8")
+        Logger.Info($"当前版本推荐 Java 8，但{Reason}，将改为下载 Java 11")
+        MyMsgBox($"当前版本推荐的 Java 版本为 Java 8，但{Reason}，启动器将下载 Java 11 代替。", "提示", ForceWait:=True)
+        Return True
     End Function
 
     ''' <summary>
