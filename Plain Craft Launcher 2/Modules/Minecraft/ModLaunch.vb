@@ -1204,6 +1204,24 @@ Retry:
     End Function
 
     ''' <summary>
+    ''' 返回 ARM64 Java 兼容性警告中用于判断“高于版本要求”的 Java 主版本：
+    ''' 1.16.5 及以下按 Java 8，1.17–1.19.2 按 Java 17；无法判断时返回 Nothing。
+    ''' </summary>
+    Private Function GetArm64WarnRequiredJava(Instance As McInstance) As Integer?
+        If Instance Is Nothing OrElse Not Instance.Version.Valid Then Return Nothing
+        Dim Vanilla = Instance.Version.Vanilla
+        If Vanilla.Major <= 16 Then Return 8
+        If Vanilla.Major <= 19 AndAlso Vanilla < New Version(19, 0, 3) Then Return 17
+        Return Nothing
+    End Function
+
+    Private Function IsJavaHigherThanArm64WarnRequirement(Instance As McInstance, Java As Java) As Boolean
+        If Java Is Nothing OrElse Java.Version Is Nothing Then Return False
+        Dim RequiredJava As Integer? = GetArm64WarnRequiredJava(Instance)
+        Return RequiredJava.HasValue AndAlso Java.Version.Major > RequiredJava.Value
+    End Function
+
+    ''' <summary>
     ''' 获取当前启动实际使用的支持库列表，并在需要时给出 ARM64 兼容性提醒。
     ''' ARM64 版 PCL 会根据所选 Java 的架构过滤 Natives：x64 Java 使用 x64 Natives，
     ''' ARM64 Java 使用 ARM64 Natives；1.13–1.18.2 等旧版 LWJGL 3 会改用 LWJGL 3.3.1（ARM64）。
@@ -1220,15 +1238,28 @@ Retry:
 
         Libs = McLibListGet(Instance, True, "arm64")
 
+        Dim JavaMajor As Integer = If(Java IsNot Nothing AndAlso Java.Version IsNot Nothing, Java.Version.Major, 0)
+        Dim HigherThanRequired As Boolean = IsJavaHigherThanArm64WarnRequirement(Instance, Java)
+
         ' 低于 1.13 的版本：只做提醒，不检测 lwjgl3ify 等组件，也不强制改用 x64 Java（安装了 lwjgl3ify 等仍可用 ARM64 Java）
         If Instance.Version.Valid AndAlso Instance.Version.Vanilla < New Version(13, 0) Then
             If ShowWarn Then
-                MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                If HigherThanRequired Then
+                    MyMsgBox($"您正在使用 ARM64 版 Java{JavaMajor} 尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库，且 Java{JavaMajor} 高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                Else
+                    MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行该版本（继续启动很可能失败或崩溃）；使用时请自行确认已安装这类组件，否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                End If
             End If
             Return Libs
         End If
         If McIsLwjgl2(Libs) Then
-            If ShowWarn Then MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+            If ShowWarn Then
+                If HigherThanRequired Then
+                    MyMsgBox($"您正在使用 ARM64 版 Java{JavaMajor} 尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库，且 Java{JavaMajor} 高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                Else
+                    MyMsgBox($"您正在尝试启动的版本({Instance.VersionDisplayName})使用 LWJGL 2，没有 ARM64 原生库。如果没有安装 lwjgl3ify 或类似能够替换 LWJGL 的组件，将无法使用 ARM64 版 Java 运行；否则请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                End If
+            End If
             Return Libs
         End If
 
@@ -1237,7 +1268,13 @@ Retry:
             (LwjglVersion IsNot Nothing AndAlso LwjglVersion < New Version(3, 3, 1)) OrElse
             (LwjglVersion Is Nothing AndAlso Instance.Version.Valid AndAlso Instance.Version.Vanilla >= New Version(13, 0) AndAlso Instance.Version.Vanilla < New Version(19, 0))
         If NeedArmLwjgl Then
-            If ShowWarn Then MyMsgBox($"您正在使用 ARM64 版 Java 尝试启动{Instance.VersionDisplayName}，该版本的原版 LWJGL 不支持 Windows ARM64，将下载并替换为 LWJGL 3.3.1。LWJGL 3.3.1 高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+            If ShowWarn Then
+                If HigherThanRequired Then
+                    MyMsgBox($"您正在使用 ARM64 版 Java{JavaMajor} 尝试启动{Instance.VersionDisplayName}，该版本的原版 LWJGL 不支持 Windows ARM64，将下载并替换为 LWJGL 3.3.1。LWJGL 3.3.1 和 Java{JavaMajor} 均高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                Else
+                    MyMsgBox($"您正在使用 ARM64 版 Java 尝试启动{Instance.VersionDisplayName}，该版本的原版 LWJGL 不支持 Windows ARM64，将下载并替换为 LWJGL 3.3.1。LWJGL 3.3.1 高于该版本的要求，可能导致崩溃、渲染异常或模组不兼容；如果启动失败或运行有问题，请在版本设置中开启 强制使用 X64 Java（将会使用X64 Java以模拟方式运行）。", "警告", IsWarn:=True, ForceWait:=True)
+                End If
+            End If
             Return McApplyArm64Lwjgl3(Libs)
         End If
 
