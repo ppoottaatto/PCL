@@ -1205,13 +1205,13 @@ Retry:
 
     ''' <summary>
     ''' 返回 ARM64 Java 兼容性警告中用于判断“高于版本要求”的 Java 主版本：
-    ''' 1.16.5 及以下按 Java 8，1.17–1.19.2 按 Java 17；无法判断时返回 Nothing。
+    ''' 1.16.5 及以下按 Java 8，1.17–1.18.2 按 Java 17；其余版本不判断。
     ''' </summary>
     Private Function GetArm64WarnRequiredJava(Instance As McInstance) As Integer?
         If Instance Is Nothing OrElse Not Instance.Version.Valid Then Return Nothing
         Dim Vanilla = Instance.Version.Vanilla
         If Vanilla.Major <= 16 Then Return 8
-        If Vanilla.Major <= 19 AndAlso Vanilla < New Version(19, 0, 3) Then Return 17
+        If Vanilla.Major <= 18 Then Return 17
         Return Nothing
     End Function
 
