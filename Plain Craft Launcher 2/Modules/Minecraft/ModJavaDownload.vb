@@ -146,11 +146,8 @@ Public Module ModJavaDownload
         ' 固定地址的下载源不需要查询接口
         AddStaticPackages(TargetVersions, Filter.Arch, Filter.Vendor, Bag)
 
-        ' 并行获取：打开页面时现场下载下载源图标（仅缺失或无效时）
-        Dim Tasks As New List(Of System.Threading.Tasks.Task)
-        Tasks.Add(System.Threading.Tasks.Task.Run(Sub() EnsureJavaVendorLogos(Token)))
-
         ' 需要查询接口的下载源并行获取
+        Dim Tasks As New List(Of System.Threading.Tasks.Task)
         For Each Info In TargetVersions
             Dim VersionInfo = Info
             If Filter.Vendor = "all" OrElse Filter.Vendor = "temurin" Then
@@ -236,12 +233,10 @@ Public Module ModJavaDownload
 
 #Region "下载源图标"
 
-    Private ReadOnly JavaVendorIds As String() = {"temurin", "zulu", "liberica", "corretto", "microsoft", "graalvm"}
-
     ''' <summary>
-    ''' 获取下载源对应的官方厂商图标地址。
+    ''' 获取下载源对应的官方厂商图标地址，由列表项的 MyImage 在打开页面时现场下载。
     ''' </summary>
-    Private Function GetJavaVendorLogoUrl(Vendor As String) As String
+    Public Function GetJavaVendorLogo(Vendor As String) As String
         Select Case Vendor
             Case "temurin" 'Adoptium 官方组织头像（渐变 A）
                 Return "https://avatars.githubusercontent.com/u/67165372?v=4&s=160"
@@ -256,73 +251,30 @@ Public Module ModJavaDownload
             Case "graalvm" 'GraalVM 官方组织头像
                 Return "https://avatars.githubusercontent.com/u/10176827?v=4&s=160"
             Case Else
-                Return ""
+                Return PathImage & "Icons/NoIcon.png"
         End Select
     End Function
 
-    Private Function GetJavaVendorLogoCachePath(Vendor As String) As String
-        If String.IsNullOrEmpty(Vendor) OrElse Array.IndexOf(JavaVendorIds, Vendor) < 0 Then Return ""
-        Return PathTemp & "Cache\JavaVendors\" & Vendor & ".png"
-    End Function
-
     ''' <summary>
-    ''' 获取下载源图标的本地缓存路径；尚未下载或下载失败时回退为默认图标。
+    ''' 获取下载源图标的备用地址（主地址下载失败时由 MyImage 尝试）。
     ''' </summary>
-    Public Function GetJavaVendorLogo(Vendor As String) As String
-        Dim LogoPath As String = GetJavaVendorLogoCachePath(Vendor)
-        If LogoPath <> "" AndAlso IsValidPngFile(LogoPath) Then Return LogoPath
-        Return PathImage & "Icons/NoIcon.png"
-    End Function
-
-    ''' <summary>
-    ''' 在打开下载界面时现场下载缺失的下载源图标到临时缓存目录，失败不影响列表显示。
-    ''' </summary>
-    Public Sub EnsureJavaVendorLogos(Optional Token As CancellationToken = Nothing)
-        Try
-            DirectoryUtils.Create(PathTemp & "Cache\JavaVendors\")
-        Catch
-            Return
-        End Try
-        Dim Tasks As New List(Of System.Threading.Tasks.Task)
-        For Each Id In JavaVendorIds
-            Dim Vendor As String = Id
-            Dim LocalPath As String = GetJavaVendorLogoCachePath(Vendor)
-            If IsValidPngFile(LocalPath) Then Continue For
-            Tasks.Add(System.Threading.Tasks.Task.Run(Sub()
-                Try
-                    If Token.IsCancellationRequested Then Return
-                    If FileUtils.Exists(LocalPath) Then FileUtils.Delete(LocalPath)
-                    NetDownloadByLoader(GetJavaVendorLogoUrl(Vendor), LocalPath, SimulateBrowserHeaders:=True)
-                    If Not IsValidPngFile(LocalPath) AndAlso FileUtils.Exists(LocalPath) Then FileUtils.Delete(LocalPath)
-                Catch
-                    Try
-                        If FileUtils.Exists(LocalPath) Then FileUtils.Delete(LocalPath)
-                    Catch
-                    End Try
-                    ' 图标下载失败不影响 Java 列表，列表项会回退为默认图标
-                End Try
-            End Sub))
-        Next
-        If Not Tasks.Any() Then Return
-        Try
-            System.Threading.Tasks.Task.WaitAll(Tasks.ToArray())
-        Catch ex As AggregateException
-            Logger.Warn(ex, "等待 Java 下载源图标下载任务时出现异常")
-        End Try
-    End Sub
-
-    Private Function IsValidPngFile(Path As String) As Boolean
-        Try
-            If String.IsNullOrEmpty(Path) OrElse Not FileUtils.Exists(Path) Then Return False
-            Using Reader As Stream = File.OpenRead(Path)
-                If Reader.Length < 24 Then Return False
-                Dim Header(7) As Byte
-                If Reader.Read(Header, 0, 8) < 8 Then Return False
-                Return Header(0) = &H89 AndAlso Header(1) = &H50 AndAlso Header(2) = &H4E AndAlso Header(3) = &H47
-            End Using
-        Catch
-            Return False
-        End Try
+    Public Function GetJavaVendorLogoFallback(Vendor As String) As String
+        Select Case Vendor
+            Case "temurin"
+                Return "https://github.com/adoptium.png?size=160"
+            Case "zulu"
+                Return "https://github.com/AzulSystems.png?size=160"
+            Case "liberica"
+                Return "https://avatars.githubusercontent.com/u/34771993?v=4&s=160"
+            Case "corretto"
+                Return "https://github.com/corretto.png?size=160"
+            Case "microsoft"
+                Return "https://github.com/microsoft.png?size=160"
+            Case "graalvm"
+                Return "https://github.com/graalvm.png?size=160"
+            Case Else
+                Return PathImage & "Icons/NoIcon.png"
+        End Select
     End Function
 
 #End Region

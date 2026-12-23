@@ -117,6 +117,9 @@ Public Class PageDownloadJava
             .Type = MyListItem.CheckType.Clickable,
             .Tag = Pkg
         }
+        '下载网络图标失败时回退到备用地址（与模组列表的 MyImage 逻辑一致）
+        Dim LogoImage = TryCast(Item.PathLogo, MyImage)
+        If LogoImage IsNot Nothing Then LogoImage.FallbackSource = GetJavaVendorLogoFallback(Pkg.Vendor)
         Dim SaveButton As New MyIconButton With {
             .Logo = Logo.IconButtonSave,
             .ToolTip = "下载并安装此 Java",
