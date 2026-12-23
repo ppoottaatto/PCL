@@ -22,7 +22,6 @@ Public Class PageDownloadJava
         Dim ArchItem = TryCast(ComboSearchArch.SelectedItem, MyComboBoxItem)
         Dim VendorItem = TryCast(ComboSearchVendor.SelectedItem, MyComboBoxItem)
         Return New JavaSearchFilter With {
-            .SearchText = If(TextSearchName.Text, ""),
             .Major = GetSelectedMajor(),
             .Arch = If(ArchItem Is Nothing OrElse ArchItem.Tag Is Nothing, "all", ArchItem.Tag.ToString()),
             .Vendor = If(VendorItem Is Nothing OrElse VendorItem.Tag Is Nothing, "all", VendorItem.Tag.ToString())
@@ -113,6 +112,8 @@ Public Class PageDownloadJava
             .Title = $"{Pkg.VendorName} · Java {Pkg.Major}{ChannelDesc} · {ArchDesc}",
             .Info = String.Join("　", InfoParts),
             .Height = 48,
+            .Logo = GetJavaVendorLogo(Pkg.Vendor),
+            .LogoScale = 0.9,
             .IsScaleAnimationEnabled = True,
             .Type = MyListItem.CheckType.Clickable,
             .Tag = Pkg
@@ -178,27 +179,16 @@ Public Class PageDownloadJava
 
 #End Region
 
-#Region "搜索与筛选"
+#Region "筛选"
 
     Private Sub StartNewSearch()
         If Not IsLoaderInitialized Then Return
         Loader.Start(GetFilter(), IsForceRestart:=True)
     End Sub
 
-    Private Sub BtnSearchRun_Click(sender As Object, e As RoutedEventArgs) Handles BtnSearchRun.Click
-        StartNewSearch()
-    End Sub
-
-    Private Sub TextSearchName_KeyDown(sender As Object, e As KeyEventArgs) Handles TextSearchName.KeyDown
-        If e.Key <> Key.Enter Then Return
-        e.Handled = True
-        StartNewSearch()
-    End Sub
-
     Private Sub BtnSearchReset_Click(sender As Object, e As RoutedEventArgs) Handles BtnSearchReset.Click
         SuppressSearch = True
         Try
-            TextSearchName.Text = ""
             ComboSearchVersion.SelectedIndex = 0
             ComboSearchArch.SelectedIndex = 0
             ComboSearchVendor.SelectedIndex = 0
