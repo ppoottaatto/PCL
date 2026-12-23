@@ -234,24 +234,24 @@ Public Module ModJavaDownload
 #Region "下载源图标"
 
     ''' <summary>
-    ''' 获取下载源对应的单色矢量图标（24×24 坐标系）。
+    ''' 获取下载源对应的厂商图标资源路径。
     ''' </summary>
     Public Function GetJavaVendorLogo(Vendor As String) As String
         Select Case Vendor
-            Case "temurin" '圆形底 + T 字
-                Return "F0 M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 Z M7 6 H17 V9 H14 V18 H10 V9 H7 Z"
-            Case "zulu" '字母 Z
-                Return "M3 3 H21 V6.5 L9.5 17 H21 V21 H3 V17.5 L14.5 7 H3 Z"
-            Case "liberica" '咖啡杯与杯托
-                Return "M3 8 H16 V14 C16 17.9 13 20.5 9.5 20.5 C6 20.5 3 17.9 3 14 Z M16 10 H19 C21.2 10 23 11.6 23 13.5 C23 15.4 21.2 17 19 17 H16 V14.5 H18.8 C19.7 14.5 20.3 14 20.3 13.5 C20.3 13 19.7 12.5 18.8 12.5 H16 Z M2.5 21 H19.5 V23 H2.5 Z"
-            Case "corretto" '字母 C
-                Return "M20.19 6.26 A10 10 0 1 0 20.19 17.74 L16.5 15.15 A5.5 5.5 0 1 1 16.5 8.85 Z"
-            Case "microsoft" '四格方块
-                Return "M2 2 H11 V11 H2 Z M13 2 H22 V11 H13 Z M2 13 H11 V22 H2 Z M13 13 H22 V22 H13 Z"
-            Case "graalvm" '横向椭圆环
-                Return "F0 M12 5 A10 6 0 1 0 12 17 A10 6 0 1 0 12 5 Z M12 8 A6.5 3 0 1 0 12 14 A6.5 3 0 1 0 12 8 Z"
-            Case Else '通用咖啡杯
-                Return "M3 8 H16 V14 C16 17.9 13 20.5 9.5 20.5 C6 20.5 3 17.9 3 14 Z M16 10 H19 C21.2 10 23 11.6 23 13.5 C23 15.4 21.2 17 19 17 H16 V14.5 H18.8 C19.7 14.5 20.3 14 20.3 13.5 C20.3 13 19.7 12.5 18.8 12.5 H16 Z"
+            Case "temurin"
+                Return PathImage & "JavaVendors/temurin.png"
+            Case "zulu"
+                Return PathImage & "JavaVendors/zulu.png"
+            Case "liberica"
+                Return PathImage & "JavaVendors/liberica.png"
+            Case "corretto"
+                Return PathImage & "JavaVendors/corretto.png"
+            Case "microsoft"
+                Return PathImage & "JavaVendors/microsoft.png"
+            Case "graalvm"
+                Return PathImage & "JavaVendors/graalvm.png"
+            Case Else
+                Return PathImage & "Icons/NoIcon.png"
         End Select
     End Function
 

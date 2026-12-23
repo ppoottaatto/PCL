@@ -113,7 +113,6 @@ Public Class PageDownloadJava
             .Info = String.Join("　", InfoParts),
             .Height = 48,
             .Logo = GetJavaVendorLogo(Pkg.Vendor),
-            .LogoScale = 0.9,
             .IsScaleAnimationEnabled = True,
             .Type = MyListItem.CheckType.Clickable,
             .Tag = Pkg

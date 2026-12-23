@@ -863,6 +863,12 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Icons\NoIcon.png" />
+    <Resource Include="Images\JavaVendors\temurin.png" />
+    <Resource Include="Images\JavaVendors\zulu.png" />
+    <Resource Include="Images\JavaVendors\liberica.png" />
+    <Resource Include="Images\JavaVendors\corretto.png" />
+    <Resource Include="Images\JavaVendors\microsoft.png" />
+    <Resource Include="Images\JavaVendors\graalvm.png" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Heads\PCL2.png" />
