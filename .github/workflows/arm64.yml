@@ -38,6 +38,23 @@ jobs:
           git -C $dst archive --format=zip -o (Join-Path $env:GITHUB_WORKSPACE 'Help.zip') HEAD
           Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'Help.zip') 'Plain Craft Launcher 2\Resources\Help.zip' -Force
 
+      - name: Inject secrets
+        shell: pwsh
+        env:
+          PCL_CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          PCL_CURSEFORGE_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          $path = 'Plain Craft Launcher 2\Modules\ModSecret.vb'
+          $content = [IO.File]::ReadAllText($path)
+          if ($env:PCL_CLIENT_ID) {
+            $content = $content.Replace('Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")', 'Public OAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "' + $env:PCL_CLIENT_ID + '")')
+          }
+          if ($env:PCL_CURSEFORGE_KEY) {
+            $content = $content.Replace('Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")', 'Public CurseForgeAPIKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "' + $env:PCL_CURSEFORGE_KEY + '")')
+          }
+          [IO.File]::WriteAllText($path, $content, (New-Object System.Text.UTF8Encoding($false)))
+          "Injected CLIENT_ID: $([bool]$env:PCL_CLIENT_ID), CURSEFORGE_API_KEY: $([bool]$env:PCL_CURSEFORGE_KEY)"
+
       - name: Restore NuGet packages
         shell: pwsh
         run: dotnet restore PCLCS\PCLCS.csproj

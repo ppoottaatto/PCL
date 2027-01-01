@@ -2,7 +2,6 @@ Public Class PageDownloadJava
 
     Private Loader As LoaderTask(Of JavaSearchFilter, JavaSearchResult) = Nothing
     Private IsLoaderInitialized As Boolean = False
-    Private SuppressSearch As Boolean = False
     Private LastVersionSignature As String = ""
 
 #Region "加载"
@@ -12,6 +11,7 @@ Public Class PageDownloadJava
         IsLoaderInitialized = True
         Loader = New LoaderTask(Of JavaSearchFilter, JavaSearchResult)("获取 Java 列表", AddressOf LoadJavaList, AddressOf GetFilter)
         PageLoaderInit(Load, PanLoad, PanContent, PanAlways, Loader, AddressOf Load_OnFinish, AddressOf GetFilter)
+        RefreshFilters()
     End Sub
 
     Private Sub LoadJavaList(Task As LoaderTask(Of JavaSearchFilter, JavaSearchResult))
@@ -19,33 +19,43 @@ Public Class PageDownloadJava
     End Sub
 
     Private Function GetFilter() As JavaSearchFilter
-        Dim ArchItem = TryCast(ComboSearchArch.SelectedItem, MyComboBoxItem)
-        Dim VendorItem = TryCast(ComboSearchVendor.SelectedItem, MyComboBoxItem)
         Return New JavaSearchFilter With {
             .Major = GetSelectedMajor(),
-            .Arch = If(ArchItem Is Nothing OrElse ArchItem.Tag Is Nothing, "all", ArchItem.Tag.ToString()),
-            .Vendor = If(VendorItem Is Nothing OrElse VendorItem.Tag Is Nothing, "all", VendorItem.Tag.ToString())
+            .Arch = GetSelectedTag(FilterArch, "all"),
+            .Vendor = GetSelectedTag(FilterVendor, "all")
         }
     End Function
 
     Private Function GetSelectedMajor() As Integer
-        Dim Item = TryCast(ComboSearchVersion.SelectedItem, MyComboBoxItem)
+        Dim Item = FilterVersion.Options.FirstOrDefault(Function(o) o.IsChecked)
         If Item Is Nothing OrElse Item.Tag Is Nothing Then Return 0
         Return Val(Item.Tag.ToString())
+    End Function
+
+    Private Function GetSelectedTag(Group As ResourceFilter, DefaultValue As String) As String
+        Dim Item = Group.Options.FirstOrDefault(Function(o) o.IsChecked)
+        If Item Is Nothing OrElse Item.Tag Is Nothing Then Return DefaultValue
+        Return CStr(Item.Tag)
     End Function
 
     Private Sub Load_OnFinish(RealLoader As LoaderTask(Of JavaSearchFilter, JavaSearchResult))
         Try
             Dim Result = RealLoader.Output
             If Result Is Nothing Then Return
-            UpdateVersionCombo(Result.Versions, RealLoader.Input.Major)
-            PanResults.Children.Clear()
+            UpdateVersionFilter(Result.Versions, RealLoader.Input.Major)
+            RefreshFilters()
+            PanProjects.Children.Clear()
             For Each Pkg In Result.Packages
-                PanResults.Children.Add(CreateJavaListItem(Pkg))
+                PanProjects.Children.Add(CreateJavaItem(Pkg))
             Next
+            Dim HasResults As Boolean = Result.Packages.Any()
+            PanResults.Visibility = HasResults.ToVisibility()
             LabCount.Text = $"共找到 {Result.Packages.Count} 个 Java 发行包"
-            CardResult.Visibility = If(Result.Packages.Any(), Visibility.Visible, Visibility.Collapsed)
-            CardEmpty.Visibility = If(Result.Packages.Any(), Visibility.Collapsed, Visibility.Visible)
+            CardEmpty.Visibility = (Not HasResults).ToVisibility()
+            If Not HasResults Then
+                LoadEmpty.TextError = "没有找到符合条件的 Java，请尝试调整筛选条件"
+                LoadEmpty.State.LoadingState = MyLoading.MyLoadingState.Error
+            End If
             If Result.Errors.Any() Then
                 HintError.Visibility = Visibility.Visible
                 HintError.Text = "以下下载源获取失败，结果可能不全：" & String.Join("、", Result.Errors)
@@ -59,76 +69,45 @@ Public Class PageDownloadJava
     End Sub
 
     ''' <summary>
-    ''' 根据实际可用的 Java 版本刷新版本筛选下拉框。
+    ''' 根据实际可用的 Java 版本刷新版本筛选项。
     ''' </summary>
-    Private Sub UpdateVersionCombo(Versions As List(Of JavaVersionInfo), SelectedMajor As Integer)
+    Private Sub UpdateVersionFilter(Versions As List(Of JavaVersionInfo), SelectedMajor As Integer)
         If Versions Is Nothing OrElse Not Versions.Any() Then Return
         Dim Signature As String = String.Join(",", Versions.Select(Function(v) v.Major & v.Channel))
         If Signature = LastVersionSignature Then Return
         LastVersionSignature = Signature
-        SuppressSearch = True
-        Try
-            ComboSearchVersion.Items.Clear()
-            ComboSearchVersion.Items.Add(New MyComboBoxItem With {.Content = "全部版本", .Tag = "0"})
-            For Each Info In Versions.OrderBy(Function(v) v.Major)
-                ComboSearchVersion.Items.Add(New MyComboBoxItem With {.Content = $"Java {Info.Major} ({Info.Channel})", .Tag = Info.Major.ToString()})
+        FilterVersion.Options.Clear()
+        For Each Info In Versions.OrderBy(Function(v) v.Major)
+            FilterVersion.Options.Add(New MyMenuItem With {
+                .Header = $"Java {Info.Major} ({Info.Channel})",
+                .Tag = Info.Major.ToString(),
+                .Padding = New Thickness(15, 0, 11, 0)
+            })
+        Next
+        If SelectedMajor > 0 Then
+            For Each Item In FilterVersion.Options
+                If Val(CStr(Item.Tag)) = SelectedMajor Then
+                    Item.IsChecked = True
+                    Exit For
+                End If
             Next
-            Dim TargetItem As MyComboBoxItem = CType(ComboSearchVersion.Items(0), MyComboBoxItem)
-            If SelectedMajor > 0 Then
-                For Each Item In ComboSearchVersion.Items
-                    Dim ComboItem = CType(Item, MyComboBoxItem)
-                    If Val(ComboItem.Tag.ToString()) = SelectedMajor Then
-                        TargetItem = ComboItem
-                        Exit For
-                    End If
-                Next
-            End If
-            ComboSearchVersion.SelectedItem = TargetItem
-        Finally
-            SuppressSearch = False
-        End Try
+        End If
+    End Sub
+
+    Private Sub RefreshFilters()
+        FilterVersion.Refresh()
+        FilterArch.Refresh()
+        FilterVendor.Refresh()
     End Sub
 
 #End Region
 
 #Region "列表项与下载"
 
-    Private Shared Function FormatFileSize(Size As Long) As String
-        If Size >= 1024L * 1024 * 1024 Then
-            Return (Size / 1024.0 / 1024 / 1024).ToString("0.##") & " GB"
-        End If
-        Return (Size / 1024.0 / 1024).ToString("0.0") & " MB"
-    End Function
-
-    Private Function CreateJavaListItem(Pkg As JavaPackageInfo) As MyListItem
-        Dim ArchDesc As String = If(Pkg.Arch = "ARM64", "ARM64（原生）", "x64（模拟运行）")
-        Dim ChannelDesc As String = If(String.IsNullOrEmpty(Pkg.Channel), "", $" · {Pkg.Channel}")
-        Dim InfoParts As New List(Of String)
-        If Not String.IsNullOrEmpty(Pkg.VersionName) Then InfoParts.Add($"版本 {Pkg.VersionName}")
-        If Not String.IsNullOrEmpty(Pkg.ReleaseDate) Then InfoParts.Add($"发布于 {Pkg.ReleaseDate}")
-        InfoParts.Add(If(Pkg.Size > 0, $"大小 {FormatFileSize(Pkg.Size)}", "大小未知"))
-        InfoParts.Add(Pkg.FileName)
-        Dim Item As New MyListItem With {
-            .Title = $"{Pkg.VendorName} · Java {Pkg.Major}{ChannelDesc} · {ArchDesc}",
-            .Info = String.Join("　", InfoParts),
-            .Height = 48,
-            .Logo = GetJavaVendorLogo(Pkg.Vendor),
-            .IsScaleAnimationEnabled = True,
-            .Type = MyListItem.CheckType.Clickable,
-            .Tag = Pkg
-        }
-        '下载网络图标失败时回退到备用地址（与模组列表的 MyImage 逻辑一致）
-        Dim LogoImage = TryCast(Item.PathLogo, MyImage)
-        If LogoImage IsNot Nothing Then LogoImage.FallbackSource = GetJavaVendorLogoFallback(Pkg.Vendor)
-        Dim SaveButton As New MyIconButton With {
-            .Logo = Logo.IconButtonSave,
-            .ToolTip = "下载并安装此 Java",
-            .Height = 25,
-            .Width = 25
-        }
-        AddHandler SaveButton.Click, Sub(sender As Object, e As EventArgs) DownloadJavaPackage(Pkg)
-        Item.Buttons = New List(Of MyIconButton) From {SaveButton}
-        AddHandler Item.Click, Sub(sender As Object, e As MouseButtonEventArgs) DownloadJavaPackage(Pkg)
+    Private Function CreateJavaItem(Pkg As JavaPackageInfo) As MyJavaItem
+        Dim Item As New MyJavaItem
+        Item.SetPackage(Pkg)
+        AddHandler Item.DownloadRequested, Sub(sender As Object, e As EventArgs) DownloadJavaPackage(Pkg)
         Return Item
     End Function
 
@@ -188,21 +167,47 @@ Public Class PageDownloadJava
         Loader.Start(GetFilter(), IsForceRestart:=True)
     End Sub
 
-    Private Sub BtnSearchReset_Click(sender As Object, e As RoutedEventArgs) Handles BtnSearchReset.Click
-        SuppressSearch = True
-        Try
-            ComboSearchVersion.SelectedIndex = 0
-            ComboSearchArch.SelectedIndex = 0
-            ComboSearchVendor.SelectedIndex = 0
-        Finally
-            SuppressSearch = False
-        End Try
+    Private Sub ClearFilter(Group As ResourceFilter) Handles FilterVersion.ClearRequested, FilterArch.ClearRequested, FilterVendor.ClearRequested
+        Group.ClearSelection()
+        Group.Refresh()
         StartNewSearch()
     End Sub
 
-    Private Sub SearchOption_Changed(sender As Object, e As SelectionChangedEventArgs) Handles ComboSearchVersion.SelectionChanged, ComboSearchArch.SelectionChanged, ComboSearchVendor.SelectionChanged
-        If Not IsLoaderInitialized OrElse SuppressSearch Then Return
+    Private Sub OpenFilter(Group As ResourceFilter) Handles FilterVersion.Click, FilterArch.Click, FilterVendor.Click
+        PanFilterMenu.Width = If(Group Is FilterVendor, 218, If(Group Is FilterVersion, 152, 148))
+        PanOptions.DataContext = Group
+        ScrollFilter.ScrollToTop()
+        '扣除阴影留白，使菜单左边缘与按钮对齐，顶部距按钮底部 5
+        Dim Shadow = PanFilterMenu.Margin
+        Dim Pos = Group.TranslatePoint(New Point(-Shadow.Left, Group.ActualHeight + 5 - Shadow.Top), PanAlways)
+        PopupFilter.PlacementRectangle = New Rect(Pos.X, Pos.Y, PanFilterMenu.Width + Shadow.Left + Shadow.Right, 0)
+        PopupFilter.Open(Group.PanBack)
+        Group.SetMenuOpen(True)
+    End Sub
+
+    Private Sub OptionClick(sender As Object, e As RoutedEventArgs)
+        Dim Clicked = TryCast(e.OriginalSource, MyMenuItem)
+        If Clicked Is Nothing Then Clicked = TryCast(e.Source, MyMenuItem)
+        If Clicked Is Nothing Then Return
+        Dim Group = TryCast(PanOptions.DataContext, ResourceFilter)
+        If Group Is Nothing Then Return
+        If Clicked.IsChecked Then
+            For Each Item In Group.Options
+                If Item IsNot Clicked Then Item.IsChecked = False
+            Next
+        End If
+        Group.Refresh()
+        PopupFilter.IsOpen = False
         StartNewSearch()
+    End Sub
+
+    Private Sub FilterClosing() Handles PanFilterMenu.Closing
+        Dim Group = TryCast(PanOptions.DataContext, ResourceFilter)
+        If Group IsNot Nothing Then Group.SetMenuOpen(False)
+    End Sub
+
+    Private Sub FilterOpened() Handles PopupFilter.Opened
+        PanFilterMenu.Focus()
     End Sub
 
 #End Region

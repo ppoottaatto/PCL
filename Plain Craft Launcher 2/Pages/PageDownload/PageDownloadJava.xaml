@@ -7,71 +7,83 @@
     mc:Ignorable="d" x:Class="PageDownloadJava"
     PanScroll="PanBack">
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Orientation="Vertical" Margin="25">
-            <local:MyCard x:Name="PanAlways" Title="筛选 Java" Margin="0,0,0,15">
-                <StackPanel Margin="25,40,25,15">
-                    <Grid Margin="0,0,0,11" HorizontalAlignment="Stretch">
+        <Grid Margin="25,25,25,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel x:Name="PanAlways">
+                <DockPanel Name="PanFilters" Margin="0,0,0,13">
+                    <TextBlock DockPanel.Dock="Right" x:Name="LabCount" Margin="8,6,2,10" VerticalAlignment="Top"
+                               Foreground="{StaticResource ColorBrushGray4}" FontSize="12" />
+                    <Grid HorizontalAlignment="Left" ClipToBounds="True">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="1*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="Java 版本" Margin="0,0,18,0" />
-                        <local:MyComboBox x:Name="ComboSearchVersion" Grid.Column="1">
-                            <local:MyComboBoxItem Content="全部版本" Tag="0" IsSelected="True" />
-                            <local:MyComboBoxItem Content="Java 8 (LTS)" Tag="8" />
-                            <local:MyComboBoxItem Content="Java 11 (LTS)" Tag="11" />
-                            <local:MyComboBoxItem Content="Java 17 (LTS)" Tag="17" />
-                            <local:MyComboBoxItem Content="Java 21 (LTS)" Tag="21" />
-                            <local:MyComboBoxItem Content="Java 25 (LTS)" Tag="25" />
-                            <local:MyComboBoxItem Content="Java 27 (STS)" Tag="27" />
-                            <local:MyComboBoxItem Content="Java 28 (EA)" Tag="28" />
-                        </local:MyComboBox>
-                        <TextBlock VerticalAlignment="Center" Grid.Column="2" HorizontalAlignment="Left" Text="架构" Margin="18,0,18,0" />
-                        <local:MyComboBox x:Name="ComboSearchArch" Grid.Column="3">
-                            <local:MyComboBoxItem Content="全部架构" Tag="all" IsSelected="True" />
-                            <local:MyComboBoxItem Content="ARM64（原生）" Tag="ARM64" />
-                            <local:MyComboBoxItem Content="x64（模拟运行）" Tag="x64" />
-                        </local:MyComboBox>
-                        <TextBlock VerticalAlignment="Center" Grid.Column="4" HorizontalAlignment="Left" Text="下载源" Margin="18,0,18,0" />
-                        <local:MyComboBox x:Name="ComboSearchVendor" Grid.Column="5">
-                            <local:MyComboBoxItem Content="全部下载源" Tag="all" IsSelected="True" />
-                            <local:MyComboBoxItem Content="Eclipse Temurin (Adoptium)" Tag="temurin" />
-                            <local:MyComboBoxItem Content="Azul Zulu" Tag="zulu" />
-                            <local:MyComboBoxItem Content="BellSoft Liberica" Tag="liberica" />
-                            <local:MyComboBoxItem Content="Amazon Corretto" Tag="corretto" />
-                            <local:MyComboBoxItem Content="Microsoft OpenJDK" Tag="microsoft" />
-                            <local:MyComboBoxItem Content="Oracle GraalVM" Tag="graalvm" />
-                        </local:MyComboBox>
+                        <Grid.Resources>
+                            <Style TargetType="local:ResourceFilter">
+                                <Setter Property="Margin" Value="0,0,8,10" />
+                            </Style>
+                        </Grid.Resources>
+                        <TextBlock Text="筛选" Margin="3,0,9,10" Foreground="{StaticResource ColorBrushGray4}" FontSize="12" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <local:ResourceFilter x:Name="FilterVersion" Title="Java 版本">
+                                <local:MyMenuItem Header="Java 8 (LTS)" Tag="8" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 11 (LTS)" Tag="11" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 17 (LTS)" Tag="17" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 21 (LTS)" Tag="21" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 25 (LTS)" Tag="25" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 27 (STS)" Tag="27" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Java 28 (EA)" Tag="28" Padding="15,0,11,0" />
+                            </local:ResourceFilter>
+                            <local:ResourceFilter x:Name="FilterArch" Title="架构">
+                                <local:MyMenuItem Header="ARM64（原生）" Tag="ARM64" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="x64（模拟运行）" Tag="x64" Padding="15,0,11,0" />
+                            </local:ResourceFilter>
+                            <local:ResourceFilter x:Name="FilterVendor" Title="下载源">
+                                <local:MyMenuItem Header="Eclipse Temurin (Adoptium)" Tag="temurin" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Azul Zulu" Tag="zulu" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="BellSoft Liberica" Tag="liberica" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Amazon Corretto" Tag="corretto" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Microsoft OpenJDK" Tag="microsoft" Padding="15,0,11,0" />
+                                <local:MyMenuItem Header="Oracle GraalVM" Tag="graalvm" Padding="15,0,11,0" />
+                            </local:ResourceFilter>
+                        </StackPanel>
                     </Grid>
-                    <Grid Margin="0,4,0,6" Height="35">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <local:MyButton x:Name="BtnSearchReset" Text="重置条件" MinWidth="140" Padding="13,0" />
-                        <TextBlock x:Name="LabCount" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right" Opacity="0.6" />
+                </DockPanel>
+                <Popup Name="PopupFilter" Placement="Bottom" PlacementTarget="{Binding ElementName=PanAlways}" AllowsTransparency="True" StaysOpen="False">
+                    <Grid Opacity="{Binding MainWindow.Opacity, Source={x:Static Application.Current}, FallbackValue=1}">
+                        <local:MyMenuPanel x:Name="PanFilterMenu" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.DirectionalNavigation="None">
+                            <DockPanel MaxHeight="336">
+                                <local:MyScrollViewer x:Name="ScrollFilter" Style="{StaticResource MenuScrollViewer}">
+                                    <ItemsControl x:Name="PanOptions" Margin="0,0,2,0" ItemsSource="{Binding Options}" MenuItem.Click="OptionClick">
+                                        <ItemsControl.ItemContainerStyle>
+                                            <Style TargetType="local:MyMenuItem" BasedOn="{StaticResource {x:Type local:MyMenuItem}}">
+                                                <Setter Property="IsCheckable" Value="True" />
+                                            </Style>
+                                        </ItemsControl.ItemContainerStyle>
+                                    </ItemsControl>
+                                </local:MyScrollViewer>
+                            </DockPanel>
+                        </local:MyMenuPanel>
                     </Grid>
-                </StackPanel>
-            </local:MyCard>
-            <StackPanel x:Name="PanContent">
-                <local:MyHint x:Name="HintError" HasBorder="True" Text="" Theme="Yellow" Margin="0,0,0,15" Visibility="Collapsed" />
-                <local:MyCard x:Name="CardResult" UseAnimation="False">
-                    <StackPanel x:Name="PanResults" Margin="12" />
-                </local:MyCard>
-                <local:MyCard x:Name="CardEmpty" UseAnimation="False" Visibility="Collapsed">
-                    <StackPanel Margin="20,18">
-                        <TextBlock Text="没有找到符合条件的 Java" HorizontalAlignment="Center" FontSize="14" />
-                        <TextBlock Text="请尝试调整 Java 版本、架构或下载源筛选条件。" HorizontalAlignment="Center" Opacity="0.6" Margin="0,8,0,0" TextWrapping="Wrap" />
-                    </StackPanel>
-                </local:MyCard>
+                </Popup>
             </StackPanel>
-            <local:MyCard HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="True" x:Name="PanLoad" UseAnimation="False" Margin="40,50">
+            <Grid Grid.Row="1" x:Name="PanContent">
+                <local:MyCard x:Name="CardEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="True" UseAnimation="False" Margin="40,0" Visibility="Collapsed">
+                    <local:MyLoading x:Name="LoadEmpty" AutoRun="False" Margin="20,20,20,17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </local:MyCard>
+                <StackPanel x:Name="PanResults" Margin="0,0,0,15">
+                    <local:MyHint x:Name="HintError" HasBorder="True" Text="" Theme="Yellow" Margin="0,0,0,15" Visibility="Collapsed" />
+                    <local:MyCard UseAnimation="False">
+                        <StackPanel x:Name="PanProjects" Margin="11" />
+                    </local:MyCard>
+                </StackPanel>
+            </Grid>
+            <local:MyCard Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" SnapsToDevicePixels="True" x:Name="PanLoad" UseAnimation="False" Margin="40,0,40,60">
                 <local:MyLoading Text="正在获取 Java 列表" Margin="20,20,20,17" x:Name="Load" HorizontalAlignment="Center" VerticalAlignment="Center" ShowProgress="True" />
             </local:MyCard>
-        </StackPanel>
+        </Grid>
     </local:MyScrollViewer>
 </local:MyPageRight>

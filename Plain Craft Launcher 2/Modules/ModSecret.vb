@@ -147,7 +147,49 @@ Friend Module ModSecret
 #Region "更新"
 
     Friend Sub UpdateCheckByButton()
-        Hint("该版本中不包含更新功能……")
+        Hint("正在检查更新……")
+        RunInNewThread(
+        Sub()
+            Try
+                Dim Raw As String = NetRequestByClient("https://api.github.com/repos/ppoottaatto/PCL2-ARM64/releases?per_page=10",
+                    RequireJson:=True, Timeout:=15000, SimulateBrowserHeaders:=True, MakeLog:=False)
+                Dim Releases As JArray = JArray.Parse(Raw)
+                Dim CurrentVersion As Version = Nothing
+                Version.TryParse(VersionBaseName, CurrentVersion)
+                Dim NewestVersion As Version = Nothing
+                Dim NewestTag As String = Nothing, NewestUrl As String = Nothing
+                For Each Release As JObject In Releases.OfType(Of JObject)()
+                    Dim TagName = Release("tag_name")?.ToString()
+                    If String.IsNullOrEmpty(TagName) Then Continue For
+                    Dim VersionPart As String = TagName.TrimStart("v"c).Split("-"c)(0)
+                    Dim Parsed As Version = Nothing
+                    If Not Version.TryParse(VersionPart, Parsed) Then Continue For
+                    If NewestVersion Is Nothing OrElse Parsed > NewestVersion Then
+                        NewestVersion = Parsed
+                        NewestTag = TagName
+                        NewestUrl = Release("html_url")?.ToString()
+                    End If
+                Next
+                If NewestVersion Is Nothing OrElse CurrentVersion Is Nothing Then
+                    RunInUi(Sub() Hint("未能获取到有效的版本信息……", HintType.Red))
+                    Return
+                End If
+                If NewestVersion > CurrentVersion Then
+                    RunInUi(
+                    Sub()
+                        If MyMsgBox($"发现新版本：{NewestTag}{vbCrLf}当前版本：{VersionBaseName}{vbCrLf}{vbCrLf}是否前往 GitHub Releases 页面查看并下载？",
+                                    "检查更新", "前往下载", "取消") = 1 AndAlso Not String.IsNullOrEmpty(NewestUrl) Then
+                            OpenWebsite(NewestUrl)
+                        End If
+                    End Sub)
+                Else
+                    RunInUi(Sub() Hint($"当前已是最新版（{VersionBaseName}）", HintType.Green))
+                End If
+            Catch ex As Exception
+                Logger.Warn(ex, "检查更新失败")
+                RunInUi(Sub() Hint("检查更新失败，请检查网络连接后重试……", HintType.Red))
+            End Try
+        End Sub, "UpdateCheck", ThreadPriority.BelowNormal)
     End Sub
 
     Friend IsUpdateWaitingRestart As Boolean = False
