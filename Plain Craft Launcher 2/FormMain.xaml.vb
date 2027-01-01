@@ -12,7 +12,7 @@ Public Class FormMain
         '统计更新日志条目
         If BuildType = BuildTypes.Release Then
             If LastVersion < 423 Then 'Release 2.100.0.0
-                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "恢复：在 PCL 登录过正版账号后，即可正常下载 MC、安装整合包！"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "恢复：下载 MC 与安装整合包功能"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：一键安装、更新 Mod，自动下载前置并检查是否已安装"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：下载社区资源时，允许多选 MC 版本、Mod 加载器和标签"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "优化：重做菜单 UI，调整卡片、按钮、侧栏和提示框的样式"))
@@ -129,7 +129,7 @@ Public Class FormMain
             '2：BUG* IMP-
             '1：BUG-
             If LastVersion < 424 Then 'Snapshot 2.100.0.0
-                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "恢复：在 PCL 登录过正版账号后，即可正常下载 MC、安装整合包！"))
+                FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "恢复：下载 MC 与安装整合包功能"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(5, "新增：一键安装、更新 Mod，自动下载前置并检查是否已安装"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(4, "优化：下载社区资源时，允许多选 MC 版本、Mod 加载器和标签"))
                 FeatureList.Add(New KeyValuePair(Of Integer, String)(3, "优化：重做菜单 UI，调整卡片、按钮、侧栏和提示框的样式"))
