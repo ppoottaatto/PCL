@@ -10,8 +10,6 @@
         <StackPanel Margin="25,25,25,10">
             <local:MyCard Margin="0,0,0,15" Title="百宝箱">
                 <StackPanel Margin="21,42,21,18">
-                    <TextBlock Text="这里提供一些与游戏启动无关的小工具。本页为本分支自行实现的精简版本，功能与官方原版可能有所不同。"
-                               Foreground="{StaticResource ColorBrushGray3}" FontSize="12.5" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,14" />
                     <Grid Height="35">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -26,8 +24,6 @@
             </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="自定义下载">
                 <StackPanel Margin="21,42,21,18">
-                    <TextBlock Text="输入文件的下载链接，即可将文件保存到 PCL\Downloads 文件夹中，也可以自行指定保存的文件名。"
-                               Foreground="{StaticResource ColorBrushGray3}" FontSize="12.5" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,14" />
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="85" />
@@ -41,16 +37,9 @@
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="下载链接" VerticalAlignment="Center" />
                         <local:MyTextBox Grid.Row="0" Grid.Column="1" x:Name="TextUrl" Height="32" HintText="https://…" MaxLength="2048" />
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="保存文件名" VerticalAlignment="Center" />
-                        <local:MyTextBox Grid.Row="2" Grid.Column="1" x:Name="TextFileName" Height="32" HintText="留空则根据链接自动推断" MaxLength="128" />
+                        <local:MyTextBox Grid.Row="2" Grid.Column="1" x:Name="TextFileName" Height="32" MaxLength="128" />
                     </Grid>
                     <local:MyButton x:Name="BtnDownload" Height="35" MinWidth="130" Text="开始下载" HorizontalAlignment="Left" ColorType="Highlight" />
-                </StackPanel>
-            </local:MyCard>
-            <local:MyCard Margin="0,0,0,15" Title="说明" IsSwapped="True" CanSwap="True">
-                <StackPanel Margin="25,42,23,20">
-                    <TextBlock Text="关于这些工具" FontWeight="Bold" Margin="0,2,0,4" />
-                    <TextBlock Foreground="{StaticResource ColorBrushGray3}" FontSize="12.5" TextWrapping="Wrap" LineHeight="19"
-                               Text="· 今日人品：根据当前日期与本机用户名计算，同一天内结果不会变化。&#xa;· 内存优化：整理各进程工作集并释放本进程空闲内存，可能造成短时间卡顿。&#xa;· 清理缓存：删除缓存文件夹中超过 1 天未更新的临时文件，正在使用的最新缓存会被保留。&#xa;· 自定义下载：仅支持 http 与 https 链接，下载任务会显示在任务栏与下载任务队列中。" />
                 </StackPanel>
             </local:MyCard>
         </StackPanel>

@@ -78,7 +78,7 @@ Public Class PageOtherTest
         Else
             Comment = "非酋附体……今天还是多检查几遍存档，谨慎行事吧。"
         End If
-        Dim Message As String = $"你今天的人品指数是 {Value}！{vbCrLf}{vbCrLf}{Comment}{vbCrLf}{vbCrLf}（该结果仅根据日期与本机用户名计算，每天 0 点刷新）"
+        Dim Message As String = $"你今天的人品指数是 {Value}！{vbCrLf}{vbCrLf}{Comment}"
         RunInUi(Sub() MyMsgBox(Message, "今日人品"))
     End Sub
 
